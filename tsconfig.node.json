@@ -1,0 +1,27 @@
+{
+  "extends": "@electron-toolkit/tsconfig/tsconfig.node.json",
+  "include": [
+    "electron.vite.config.*",
+    "src/main/**/*",
+    "src/preload/*",
+    "src/config/**/*",
+    "src/db/**/*",
+    "src/shared/**/*",
+    "src/**/*.d.ts"
+  ],
+  "compilerOptions": {
+    "composite": true,
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "target": "ESNext",
+    "lib": ["ESNext"],
+    "isolatedModules": false,
+    "types": ["electron-vite/node", "node"],
+    "paths": {
+      "@/*": ["./src/main/*"],
+      "@config/*": ["./src/config/*"],
+      "@db/*": ["./src/db/*"],
+      "@shared/*": ["./src/shared/*"]
+    }
+  }
+}

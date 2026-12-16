@@ -1,0 +1,104 @@
+import type { CreateAccountCredentials, Level, LoginErrorField } from './createAccount'
+import type { PaceLevel, PaceRange } from './pacing'
+
+export const WITHDRAW_CLOSE_BANKERS = ['VIVA88']
+
+export const WITHDRAW_CLOSE_CHANNEL = {
+  login: 'WithdrawClose:Login',
+  logout: 'WithdrawClose:Logout',
+  start: 'WithdrawClose:Start',
+  stop: 'WithdrawClose:Stop',
+  status: 'WithdrawClose:Status'
+} as const
+
+export interface WithdrawCloseLoginRequest {
+  banker: string
+  level: Level
+  auth: CreateAccountCredentials
+}
+
+export interface WithdrawCloseLoginResult {
+  success: boolean
+  message?: string
+  field?: LoginErrorField
+  accountName?: string
+}
+
+export type WithdrawCloseStatus =
+  | 'pending'
+  | 'processing'
+  | 'success'
+  | 'failed'
+  | 'not_found'
+  | 'already_closed'
+  | 'stopped'
+
+export type DownlineRole = 'master' | 'agent' | 'member'
+
+export type DownlineResult = 'pending' | 'withdrawn' | 'zero' | 'failed'
+
+export interface DownlineLog {
+  account: string
+  role: DownlineRole
+  parent: string
+  credit: number
+  result: DownlineResult
+  message?: string
+}
+
+export interface MasterLog {
+  closed: boolean
+  accounts: DownlineLog[]
+}
+
+export interface WithdrawCloseItem {
+  id: string
+  master: string
+  closedByRun?: boolean
+}
+
+export interface WithdrawClosePayload {
+  paceLevel: PaceLevel
+  items: WithdrawCloseItem[]
+}
+
+export interface WithdrawCloseStatusEvent {
+  id: string
+  status: WithdrawCloseStatus
+  message?: string
+  log?: MasterLog
+}
+
+export interface WithdrawCloseResult {
+  success: boolean
+  message?: string
+  stopped?: boolean
+}
+
+export const WITHDRAW_CLOSE_GAP = {
+  action: [600, 1_500],
+  read: [300, 800],
+  master: [2_000, 4_000]
+} as const satisfies Record<string, PaceRange>
+
+const REQUEST_TIME = { find: 1_500, close: 1_500, list: 700, withdraw: 1_200 }
+
+export const ESTIMATE_SHAPE = { agents: 3, members: 6 }
+
+const average = ([low, high]: PaceRange) => (low + high) / 2
+
+export const estimateWithdrawClose = (masters: number, scale: number) => {
+  if (!masters) return 0
+  const { agents, members } = ESTIMATE_SHAPE
+  const accounts = 1 + agents + members
+  const perMaster =
+    REQUEST_TIME.find +
+    REQUEST_TIME.close +
+    average(WITHDRAW_CLOSE_GAP.action) * scale +
+    REQUEST_TIME.list * (1 + agents) +
+    average(WITHDRAW_CLOSE_GAP.read) * scale * agents +
+    (REQUEST_TIME.withdraw + average(WITHDRAW_CLOSE_GAP.action) * scale) * accounts
+  return Math.round(
+    perMaster * masters + average(WITHDRAW_CLOSE_GAP.master) * scale * (masters - 1)
+  )
+}
