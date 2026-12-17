@@ -136,7 +136,7 @@
     "title": "Login Member",
     "title_desc": "Log in to each member with the current password, and switch to the new password if the site asks to change it",
     "banker": "Banker",
-    "account": "Account",
+    "account": "Account member",
     "account_placeholder": "mst401000001\nmst401000002\nmst401000003",
     "account_hint": "One account per line. Optional: account current_password new_password",
     "account_count": "{{count}} accounts",

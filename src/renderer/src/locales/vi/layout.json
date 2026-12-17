@@ -136,7 +136,7 @@
     "title": "Login Member",
     "title_desc": "Đăng nhập từng Member bằng mật khẩu hiện tại, nếu bị bắt đổi mật khẩu thì đổi sang mật khẩu mới",
     "banker": "Banker",
-    "account": "Account",
+    "account": "Account member",
     "account_placeholder": "mst401000001\nmst401000002\nmst401000003",
     "account_hint": "Mỗi dòng một tài khoản. Có thể ghi thêm: tài_khoản mk_hiện_tại mk_mới",
     "account_count": "{{count}} tài khoản",

@@ -136,7 +136,7 @@
     "title": "会员登录",
     "title_desc": "用当前密码逐个登录会员，如被要求修改密码则改为新密码",
     "banker": "庄家",
-    "account": "账户",
+    "account": "会员账户",
     "account_placeholder": "mst401000001\nmst401000002\nmst401000003",
     "account_hint": "每行一个账户。也可填写：账户 当前密码 新密码",
     "account_count": "{{count}} 个账户",
