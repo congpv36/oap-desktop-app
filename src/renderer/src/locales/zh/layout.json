@@ -216,7 +216,7 @@
   },
   "withdraw_close_page": {
     "title": "提分并关闭",
-    "title_desc": "在 VIVA88 上从账户提取积分并将其设为关闭",
+    "title_desc": "在 {{banker}} 上从账户提取积分并将其设为关闭",
     "account": "Master 账户",
     "account_placeholder": "msy402\nmsy403\nmsy404",
     "account_hint": "每行一个 Master 账户",

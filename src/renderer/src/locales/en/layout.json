@@ -216,7 +216,7 @@
   },
   "withdraw_close_page": {
     "title": "Withdraw points & Close",
-    "title_desc": "Withdraw points from accounts and set them to Closed on VIVA88",
+    "title_desc": "Withdraw points from accounts and set them to Closed on {{banker}}",
     "account": "Account Master",
     "account_placeholder": "msy402\nmsy403\nmsy404",
     "account_hint": "One master account per line",

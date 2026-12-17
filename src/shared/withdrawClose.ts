@@ -1,7 +1,7 @@
 import type { CreateAccountCredentials, Level, LoginErrorField } from './createAccount'
 import type { PaceLevel, PaceRange } from './pacing'
 
-export const WITHDRAW_CLOSE_BANKERS = ['VIVA88']
+export const WITHDRAW_CLOSE_BANKERS = ['VIVA88', '3IN1BET']
 
 export const WITHDRAW_CLOSE_CHANNEL = {
   login: 'WithdrawClose:Login',
@@ -67,6 +67,7 @@ export interface WithdrawCloseStatusEvent {
   status: WithdrawCloseStatus
   message?: string
   log?: MasterLog
+  retryable?: boolean
 }
 
 export interface WithdrawCloseResult {

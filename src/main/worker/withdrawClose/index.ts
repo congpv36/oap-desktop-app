@@ -1,7 +1,6 @@
 import type { CreateAccountCredentials } from '@shared/createAccount'
-import { type PaceRange, paceScale } from '@shared/pacing'
+import { paceScale } from '@shared/pacing'
 import {
-  type DownlineLog,
   type MasterLog,
   WITHDRAW_CLOSE_BANKERS,
   WITHDRAW_CLOSE_CHANNEL,
@@ -16,65 +15,60 @@ import {
 import { ipcMain, type WebContents } from 'electron'
 
 import { FieldError } from '../createAccount/errors'
-import { sleep } from '../createAccount/http'
-import { isSessionAlive } from '../createAccount/viva88/auth'
-import { loginSuper } from '../createAccount/viva88/superLogin'
 import {
-  closeAccount,
-  type CreditRow,
-  findMaster,
-  listDownlines,
-  ROLE_OF,
-  type ViVaSession,
-  withdrawCredit
-} from './viva88'
+  type AgentSession,
+  isSessionAlive as isThreeInOneAlive
+} from '../createAccount/threeInOne/auth'
+import { loginSuper as loginThreeInOneSuper } from '../createAccount/threeInOne/superLogin'
+import { isSessionAlive as isViva88Alive } from '../createAccount/viva88/auth'
+import { loginSuper as loginViva88Super } from '../createAccount/viva88/superLogin'
+import { control, errorText, type MasterReporter, StopError, wait } from './control'
+import { DuplicateMasterError, logout as logoutThreeInOne } from './threeInOne'
+import { processThreeInOneMaster } from './threeInOneFlow'
+import type { ViVaSession } from './viva88'
+import { processViva88Master } from './viva88Flow'
 
-const STOP_POLL = 200
-
-interface ActiveSession extends ViVaSession {
-  auth: CreateAccountCredentials
-  upline: string
-}
+type ActiveSession = { auth: CreateAccountCredentials; upline: string } & (
+  | { banker: 'VIVA88'; site: ViVaSession }
+  | { banker: '3IN1BET'; site: AgentSession }
+)
 
 let active: ActiveSession | null = null
 let attempt = 0
 let running = false
-let stopRequested = false
-let scale = 1
 
-class StopError extends Error {
-  constructor() {
-    super('Stopped')
-    this.name = 'StopError'
+const openSession = async (
+  banker: ActiveSession['banker'],
+  auth: CreateAccountCredentials
+): Promise<ActiveSession> => {
+  if (banker === '3IN1BET') {
+    const superSession = await loginThreeInOneSuper(auth)
+    return {
+      banker,
+      auth,
+      upline: superSession.upline,
+      site: { session: superSession.session, origin: superSession.origin }
+    }
   }
-}
-
-const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error))
-
-const wait = async ([low, high]: PaceRange) => {
-  const until = Date.now() + (low + Math.random() * (high - low)) * scale
-  while (!stopRequested && Date.now() < until) {
-    await sleep(Math.min(STOP_POLL, until - Date.now()))
-  }
-}
-
-const gap = () => wait(WITHDRAW_CLOSE_GAP.action)
-
-const checkStop = () => {
-  if (stopRequested) throw new StopError()
-}
-
-const openSession = async (auth: CreateAccountCredentials) => {
-  const superSession = await loginSuper(auth)
+  const superSession = await loginViva88Super(auth)
   return {
-    session: superSession.session,
-    origin: superSession.origin,
-    custId: superSession.custId,
-    securityCode: auth.securityCode,
+    banker,
+    auth,
     upline: superSession.upline,
-    auth
+    site: {
+      session: superSession.session,
+      origin: superSession.origin,
+      custId: superSession.custId,
+      securityCode: auth.securityCode
+    }
   }
 }
+
+const isAlive = (current: ActiveSession) =>
+  current.banker === '3IN1BET' ? isThreeInOneAlive(current.site) : isViva88Alive(current.site)
+
+const isBanker = (banker: string): banker is ActiveSession['banker'] =>
+  WITHDRAW_CLOSE_BANKERS.includes(banker)
 
 const handleLogout = () => {
   if (running) return
@@ -90,7 +84,7 @@ const handleLogin = async (
   handleLogout()
   const current = attempt
 
-  if (!WITHDRAW_CLOSE_BANKERS.includes(request.banker)) {
+  if (!isBanker(request.banker)) {
     return { success: false, message: `Banker ${request.banker} is not supported` }
   }
   if (request.level !== 'super') {
@@ -98,10 +92,10 @@ const handleLogin = async (
   }
 
   try {
-    const session = await openSession(request.auth)
+    const session = await openSession(request.banker, request.auth)
     if (current !== attempt) return { success: false, message: 'Login was cancelled' }
     active = session
-    console.log(`[WithdrawClose] Super ${session.upline} logged in`)
+    console.log(`[WithdrawClose] ${session.banker} super ${session.upline} logged in`)
     return { success: true, accountName: session.upline }
   } catch (error) {
     const message = errorText(error)
@@ -116,9 +110,9 @@ const handleLogin = async (
 
 const ensureAlive = async () => {
   if (!active) throw new Error('Please login with the Super account first')
-  if (await isSessionAlive(active)) return active
-  console.log('[WithdrawClose] Super session expired, logging in again')
-  active = await openSession(active.auth)
+  if (await isAlive(active)) return active
+  console.log(`[WithdrawClose] ${active.banker} super session expired, logging in again`)
+  active = await openSession(active.banker, active.auth)
   return active
 }
 
@@ -127,75 +121,32 @@ const processMaster = async (
   emit: (event: WithdrawCloseStatusEvent) => void
 ) => {
   const log: MasterLog = { closed: false, accounts: [] }
-  const report = (status: WithdrawCloseStatusEvent['status'], message?: string) =>
-    emit({ id: item.id, status, message, log: structuredClone(log) })
+  const reporter: MasterReporter = {
+    log,
+    report: (status, message) => emit({ id: item.id, status, message, log: structuredClone(log) }),
+    skip: (status, message) => emit({ id: item.id, status, message })
+  }
 
-  report('processing')
+  reporter.report('processing')
   try {
-    const site = await ensureAlive()
-    const master = await findMaster(site, item.master.trim())
-    if (!master) {
-      console.log(`[WithdrawClose] Master ${item.master} not found under ${site.upline}`)
-      emit({ id: item.id, status: 'not_found' })
-      return
-    }
-
-    if (master.closed && !item.closedByRun) {
-      console.log(`[WithdrawClose] Master ${master.username} is already closed, skipped`)
-      emit({ id: item.id, status: 'already_closed' })
-      return
-    }
-
-    if (!master.closed) {
-      checkStop()
-      await closeAccount(site, master)
-      await gap()
-    }
-    log.closed = true
-    report('processing')
-
-    const tree: { row: CreditRow; parent: string }[] = []
-    const agents = await listDownlines(site, master)
-    for (const agent of agents) {
-      checkStop()
-      await wait(WITHDRAW_CLOSE_GAP.read)
-      const members = await listDownlines(site, agent)
-      members.forEach((member) => tree.push({ row: member, parent: agent.username }))
-      tree.push({ row: agent, parent: master.username })
-    }
-    tree.push({ row: master, parent: site.upline })
-
-    log.accounts = tree.map<DownlineLog>(({ row, parent }) => ({
-      account: row.username,
-      role: ROLE_OF[row.roleId] ?? 'member',
-      parent,
-      credit: row.credit,
-      result: 'pending'
-    }))
-    report('processing')
-
-    let failed = 0
-    for (const [index, { row }] of tree.entries()) {
-      checkStop()
-      const entry = log.accounts[index]
-      try {
-        const withdrawn = row.credit === 0 ? 0 : await withdrawCredit(site, row)
-        entry.credit = withdrawn || entry.credit
-        entry.result = withdrawn ? 'withdrawn' : 'zero'
-        if (withdrawn) await gap()
-      } catch (error) {
-        failed++
-        entry.result = 'failed'
-        entry.message = errorText(error)
-      }
-      report('processing')
-    }
-
-    if (failed) report('failed', `${failed} accounts could not be withdrawn`)
-    else report('success')
+    const current = await ensureAlive()
+    if (current.banker === '3IN1BET') await processThreeInOneMaster(current.site, item, reporter)
+    else await processViva88Master(current.site, current.upline, item, reporter)
   } catch (error) {
-    if (error instanceof StopError) report('stopped')
-    else report('failed', errorText(error))
+    if (error instanceof StopError) reporter.report('stopped')
+    else if (error instanceof DuplicateMasterError) {
+      emit({ id: item.id, status: 'failed', message: error.message, retryable: false })
+    } else reporter.report('failed', errorText(error))
+  }
+}
+
+const finishRun = async () => {
+  if (active?.banker !== '3IN1BET') return
+  try {
+    await logoutThreeInOne(active.site)
+    console.log(`[WithdrawClose] 3IN1BET super ${active.upline} logged out`)
+  } catch (error) {
+    console.log('[WithdrawClose] 3IN1BET logout failed:', errorText(error))
   }
 }
 
@@ -213,26 +164,27 @@ const handleStart = async (
   }
 
   running = true
-  stopRequested = false
-  scale = paceScale(payload.paceLevel)
+  control.stopRequested = false
+  control.scale = paceScale(payload.paceLevel)
   try {
     for (const [index, item] of payload.items.entries()) {
       if (index > 0) await wait(WITHDRAW_CLOSE_GAP.master)
-      if (stopRequested) {
+      if (control.stopRequested) {
         emit({ id: item.id, status: 'stopped' })
         continue
       }
       await processMaster(item, emit)
     }
-    return { success: true, stopped: stopRequested }
+    return { success: true, stopped: control.stopRequested }
   } finally {
+    await finishRun()
     running = false
-    stopRequested = false
+    control.stopRequested = false
   }
 }
 
 const handleStop = () => {
-  if (running) stopRequested = true
+  if (running) control.stopRequested = true
 }
 
 export const registerWithdrawCloseHandlers = () => {

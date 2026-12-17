@@ -216,7 +216,7 @@
   },
   "withdraw_close_page": {
     "title": "Rút điểm & Closed",
-    "title_desc": "Rút điểm khỏi tài khoản và chuyển trạng thái sang Closed trên VIVA88",
+    "title_desc": "Rút điểm khỏi tài khoản và chuyển trạng thái sang Closed trên {{banker}}",
     "account": "Account Master",
     "account_placeholder": "msy402\nmsy403\nmsy404",
     "account_hint": "Mỗi dòng một account Master",

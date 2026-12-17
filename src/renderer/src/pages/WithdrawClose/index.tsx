@@ -113,6 +113,7 @@ export default function WithdrawClose() {
   const [statuses, setStatuses] = useState<Record<string, WithdrawCloseStatus>>({})
   const [messages, setMessages] = useState<Record<string, string>>({})
   const [logs, setLogs] = useState<Record<string, MasterLog>>({})
+  const [finalIds, setFinalIds] = useState<Record<string, boolean>>({})
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [phase, setPhase] = useState<Phase>('idle')
   const [stopping, setStopping] = useState(false)
@@ -134,8 +135,12 @@ export default function WithdrawClose() {
     () =>
       window.electron.ipcRenderer.on(
         WITHDRAW_CLOSE_CHANNEL.status,
-        (_event, { id, status, message, log }: WithdrawCloseStatusEvent) => {
+        (_event, { id, status, message, log, retryable }: WithdrawCloseStatusEvent) => {
           setStatuses((prev) => ({ ...prev, [id]: status }))
+          if (retryable === false) {
+            setFinalIds((prev) => ({ ...prev, [id]: true }))
+            setLogs(({ [id]: _removed, ...rest }) => rest)
+          }
           setMessages((prev) => {
             if (message) return { ...prev, [id]: message }
             const { [id]: _removed, ...rest } = prev
@@ -168,7 +173,7 @@ export default function WithdrawClose() {
   const finished = counts.success + counts.failed + skipped
   const hasErrors = counts.failed + skipped > 0
   const continueRows = rows.filter(
-    (row) => statuses[row.id] === 'stopped' || statuses[row.id] === 'failed'
+    (row) => !finalIds[row.id] && (statuses[row.id] === 'stopped' || statuses[row.id] === 'failed')
   )
   const canStart = !locked && rows.length > 0 && !duplicateCount
   const canContinue = hasRun && !busy && continueRows.length > 0
@@ -214,6 +219,7 @@ export default function WithdrawClose() {
       ...Object.fromEntries(items.map((row) => [row.id, 'pending']))
     }))
     setMessages((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => !ids.has(id))))
+    setFinalIds((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => !ids.has(id))))
     setPhase('running')
     try {
       const result: WithdrawCloseResult = await window.electron.ipcRenderer.invoke(
@@ -277,6 +283,7 @@ export default function WithdrawClose() {
     setStatuses({})
     setMessages({})
     setLogs({})
+    setFinalIds({})
     setExpanded({})
     setRunMessage(null)
     setHasRun(false)
@@ -339,7 +346,7 @@ export default function WithdrawClose() {
     <div className="flex min-h-full flex-col gap-3">
       <Card
         title={t('title')}
-        description={t('title_desc')}
+        description={t('title_desc', { banker })}
         extra={
           siteAccount && (
             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-px text-[11px] font-medium text-emerald-700 ring-1 ring-inset ring-emerald-200">
