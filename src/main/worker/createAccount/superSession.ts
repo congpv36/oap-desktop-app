@@ -17,7 +17,7 @@ import * as vivaAuth from './viva88/auth'
 import * as vivaCustomer from './viva88/customer'
 import * as vivaSuper from './viva88/superLogin'
 
-interface SuperSession {
+export interface SuperSession {
   session: HttpSession
   origin: string
   upline: string
@@ -30,7 +30,7 @@ interface SiteHandle {
   origin: string
 }
 
-interface BankerAdapter {
+export interface BankerAdapter {
   login: (
     auth: CreateAccountCredentials,
     onPasswordChange: (password: string) => void
@@ -54,6 +54,8 @@ const ADAPTERS: Record<string, BankerAdapter> = {
     isAccountAvailable: threeInOneAccount.isAccountAvailable
   }
 }
+
+export const superAdapter = (banker: string): BankerAdapter | undefined => ADAPTERS[banker]
 
 interface ActiveSession extends SuperSession {
   banker: string
