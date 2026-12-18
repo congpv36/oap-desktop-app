@@ -58,6 +58,7 @@ export default function PaceControl({
   counts,
   estimate,
   disabled,
+  hideRiskHint,
   onChange
 }: {
   level: PaceLevel
@@ -65,6 +66,7 @@ export default function PaceControl({
   counts: PaceActionCounts
   estimate: PaceEstimate
   disabled?: boolean
+  hideRiskHint?: boolean
   onChange: (level: PaceLevel) => void
 }) {
   const { t } = useTranslation('layout', { keyPrefix: 'create_account_page' })
@@ -111,7 +113,7 @@ export default function PaceControl({
           ))}
         </div>
         <p className="text-[11px] text-slate-500">{details.join(' · ')}</p>
-        {level === 'very_fast' && (
+        {!hideRiskHint && level === 'very_fast' && (
           <p className="flex items-center gap-1 text-[11px] text-amber-700">
             <ExclamationTriangleIcon className="size-3" />
             {t('pace_risk_hint')}

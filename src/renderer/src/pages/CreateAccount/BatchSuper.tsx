@@ -603,6 +603,7 @@ export default function BatchSuper({
             counts={paceCounts}
             estimate={estimate}
             disabled={locked}
+            hideRiskHint
             onChange={changePaceLevel}
           />
         </div>
