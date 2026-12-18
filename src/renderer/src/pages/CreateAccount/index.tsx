@@ -54,7 +54,12 @@ import {
   FIRST_LOGIN_PASSWORD,
   type LoginErrorField
 } from '@shared/createAccount'
-import { DEFAULT_PACE_LEVEL, estimateDuration, type PaceLevel, paceScale } from '@shared/pacing'
+import {
+  createPaceScale,
+  DEFAULT_PACE_LEVEL,
+  estimateDuration,
+  type PaceLevel
+} from '@shared/pacing'
 
 import ActionBar from '@renderer/components/ActionBar'
 import { Card, controlClass, errorClass, Field, Select } from '@renderer/components/Panel'
@@ -364,7 +369,7 @@ export default function CreateAccount() {
   const plannedAccounts = useMemo(() => tiers.flatMap((tier) => plan[tier]), [tiers, plan])
   const paceCounts = useMemo(() => countPaceActions(banker, tiers, plan), [banker, tiers, plan])
   const estimate = useMemo(
-    () => estimateDuration(rules.pacing, paceCounts, paceScale(paceLevel)),
+    () => estimateDuration(rules.pacing, paceCounts, createPaceScale(paceLevel)),
     [rules, paceCounts, paceLevel]
   )
 
@@ -634,7 +639,7 @@ export default function CreateAccount() {
     const payload = buildResumePayload(buildPayload(), statuses)
     if (!payload.accounts.length) return
     const counts = countNodePaceActions(banker, payload.accounts)
-    const expected = estimateDuration(rules.pacing, counts, paceScale(paceLevel)).avg
+    const expected = estimateDuration(rules.pacing, counts, createPaceScale(paceLevel)).avg
     setStatuses((prev) =>
       Object.fromEntries(
         Object.entries(prev).map(([id, status]) => [id, status === 'stopped' ? 'pending' : status])

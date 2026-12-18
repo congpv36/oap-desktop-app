@@ -1,13 +1,13 @@
 import { useTranslation } from 'react-i18next'
-import { ClockIcon, ExclamationTriangleIcon } from '@radix-ui/react-icons'
+import { ClockIcon } from '@radix-ui/react-icons'
 import {
   type BankerPacing,
+  createPaceScale,
   PACE_LEVELS,
   type PaceActionCounts,
   type PaceEstimate,
   type PaceLevel,
-  type PaceRange,
-  paceScale
+  type PaceRange
 } from '@shared/pacing'
 
 import { cn } from '@renderer/lib/utils'
@@ -69,7 +69,7 @@ export default function PaceControl({
 }) {
   const { t } = useTranslation('layout', { keyPrefix: 'create_account_page' })
   const formatDuration = useFormatDuration()
-  const scale = paceScale(level)
+  const scale = createPaceScale(level)
   const logins = counts.login + counts.memberLogin
 
   const details = [
@@ -111,12 +111,6 @@ export default function PaceControl({
           ))}
         </div>
         <p className="text-[11px] text-slate-500">{details.join(' · ')}</p>
-        {level === 'very_fast' && (
-          <p className="flex items-center gap-1 text-[11px] text-amber-700">
-            <ExclamationTriangleIcon className="size-3" />
-            {t('pace_risk_hint')}
-          </p>
-        )}
       </div>
 
       <div className="flex min-w-48 flex-col items-end gap-0.5 rounded-lg bg-slate-50 px-3 py-2 ring-1 ring-inset ring-border-default/70">

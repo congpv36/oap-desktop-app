@@ -4,7 +4,7 @@ import {
   type CreateAccountResult,
   type SiteSession
 } from '@shared/createAccount'
-import { paceScale } from '@shared/pacing'
+import { createPaceScale } from '@shared/pacing'
 
 import { startPacing } from './pacing'
 import { requestStop } from './stop'
@@ -29,7 +29,7 @@ const run = async (
     JSON.stringify(payload.summary),
     `pace ${payload.paceLevel}`
   )
-  startPacing(bankerRules(payload.banker).pacing, paceScale(payload.paceLevel))
+  startPacing(bankerRules(payload.banker).pacing, createPaceScale(payload.paceLevel))
 
   switch (payload.banker) {
     case 'VIVA88':

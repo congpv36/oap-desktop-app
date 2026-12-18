@@ -85,7 +85,6 @@
     "pace_detail_login": "{{range}} trước khi đăng nhập Master/Agent",
     "pace_detail_member_login": "{{range}} giữa mỗi lần Member đăng nhập",
     "pace_detail_break": "nghỉ thêm {{range}} sau mỗi {{count}} thao tác",
-    "pace_risk_hint": "Tốc độ cao dễ bị nền tảng phát hiện là bot",
     "pace_eta": "Thời gian dự kiến",
     "pace_eta_range": "Khoảng {{min}} – {{max}}",
     "pace_actions": "{{create}} lần tạo · {{login}} lần đăng nhập",

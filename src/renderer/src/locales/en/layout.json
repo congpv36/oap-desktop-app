@@ -85,7 +85,6 @@
     "pace_detail_login": "{{range}} before Master/Agent login",
     "pace_detail_member_login": "{{range}} between Member logins",
     "pace_detail_break": "extra {{range}} every {{count}} steps",
-    "pace_risk_hint": "High speed is more likely to be flagged as a bot",
     "pace_eta": "Estimated time",
     "pace_eta_range": "About {{min}} – {{max}}",
     "pace_actions": "{{create}} creates · {{login}} logins",

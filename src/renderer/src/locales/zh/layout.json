@@ -85,7 +85,6 @@
     "pace_detail_login": "Master/Agent 登录前等待 {{range}}",
     "pace_detail_member_login": "每次 Member 登录间隔 {{range}}",
     "pace_detail_break": "每 {{count}} 步额外暂停 {{range}}",
-    "pace_risk_hint": "速度过快更容易被识别为机器人",
     "pace_eta": "预计时间",
     "pace_eta_range": "约 {{min}} – {{max}}",
     "pace_actions": "{{create}} 次创建 · {{login}} 次登录",
