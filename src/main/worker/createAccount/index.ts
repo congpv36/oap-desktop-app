@@ -4,9 +4,13 @@ import {
   type CreateAccountLoginRequest,
   type CreateAccountLoginResult,
   type CreateAccountPayload,
-  type CreateAccountResult,
-  type SiteSession
+  type CreateAccountResult
 } from '@shared/createAccount'
+import {
+  CREATE_ACCOUNT_BATCH_CHANNEL,
+  type CreateAccountBatchPayload,
+  MAX_BATCH_SUPERS
+} from '@shared/createAccountBatch'
 import { ipcMain, type UtilityProcess, utilityProcess, type WebContents } from 'electron'
 
 import {
@@ -29,7 +33,20 @@ const validatePayload = (payload: CreateAccountPayload) => {
   return null
 }
 
-const runInWorker = (payload: CreateAccountPayload, session: SiteSession, sender: WebContents) =>
+const validateBatchPayload = (payload: CreateAccountBatchPayload) => {
+  if (!payload?.supers?.length) return 'No super accounts'
+  if (payload.supers.length > MAX_BATCH_SUPERS) {
+    return `At most ${MAX_BATCH_SUPERS} super accounts per run`
+  }
+  const incomplete = payload.supers.find(
+    (item) => !item.id || !item.loginName?.trim() || !item.password || !item.securityCode
+  )
+  if (incomplete) return `Missing credentials for ${incomplete.loginName || 'a super account'}`
+  if (!payload.tiers?.length || !payload.params) return 'Missing parameters'
+  return null
+}
+
+const runInWorker = (request: CreateAccountWorkerRequest, sender: WebContents) =>
   new Promise<CreateAccountResult>((resolve) => {
     const worker = utilityProcess.fork(workerPath, [], {
       serviceName: 'CreateAccountWorker',
@@ -50,6 +67,10 @@ const runInWorker = (payload: CreateAccountPayload, session: SiteSession, sender
         if (!sender.isDestroyed()) sender.send(CREATE_ACCOUNT_CHANNEL.status, message.event)
         return
       }
+      if (message?.type === 'batchSuper') {
+        if (!sender.isDestroyed()) sender.send(CREATE_ACCOUNT_BATCH_CHANNEL.super, message.event)
+        return
+      }
       if (message?.type !== 'done') return
       finish(message.result)
       worker.kill()
@@ -60,7 +81,6 @@ const runInWorker = (payload: CreateAccountPayload, session: SiteSession, sender
     })
 
     worker.once('spawn', () => {
-      const request: CreateAccountWorkerRequest = { type: 'start', payload, session }
       worker.postMessage(request)
     })
   })
@@ -82,7 +102,22 @@ const handleStart = async (
   const session = getSiteSession(payload)
   if (!session) return { success: false, message: 'Please login with the Super account first' }
 
-  return runInWorker(payload, session, event.sender)
+  return runInWorker({ type: 'start', payload, session }, event.sender)
+}
+
+const handleStartBatch = async (
+  event: Electron.IpcMainInvokeEvent,
+  payload: CreateAccountBatchPayload
+): Promise<CreateAccountResult> => {
+  const error = validateBatchPayload(payload)
+  if (error) {
+    console.log('[CreateAccount] Invalid batch payload:', error)
+    return { success: false, message: error }
+  }
+  if (activeWorker) {
+    return { success: false, message: 'Create account is already running' }
+  }
+  return runInWorker({ type: 'startBatch', payload }, event.sender)
 }
 
 const handleLogin = (
@@ -129,10 +164,12 @@ export const registerCreateAccountHandlers = () => {
   ipcMain.removeHandler(CREATE_ACCOUNT_CHANNEL.logout)
   ipcMain.removeHandler(CREATE_ACCOUNT_CHANNEL.checkPrefix)
   ipcMain.removeHandler(CREATE_ACCOUNT_CHANNEL.refresh)
+  ipcMain.removeHandler(CREATE_ACCOUNT_BATCH_CHANNEL.start)
   ipcMain.handle(CREATE_ACCOUNT_CHANNEL.start, handleStart)
   ipcMain.handle(CREATE_ACCOUNT_CHANNEL.stop, handleStop)
   ipcMain.handle(CREATE_ACCOUNT_CHANNEL.login, handleLogin)
   ipcMain.handle(CREATE_ACCOUNT_CHANNEL.logout, handleLogout)
   ipcMain.handle(CREATE_ACCOUNT_CHANNEL.checkPrefix, handleCheckPrefix)
   ipcMain.handle(CREATE_ACCOUNT_CHANNEL.refresh, handleRefresh)
+  ipcMain.handle(CREATE_ACCOUNT_BATCH_CHANNEL.start, handleStartBatch)
 }

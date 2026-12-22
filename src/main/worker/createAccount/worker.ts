@@ -6,11 +6,16 @@ import {
 } from '@shared/createAccount'
 import { createPaceScale } from '@shared/pacing'
 
+import { runBatch } from './batch'
 import { startPacing } from './pacing'
+import { runBanker } from './runner'
 import { requestStop } from './stop'
-import { run3In1Bet } from './threeInOne'
-import type { CreateAccountWorkerRequest, CreateAccountWorkerResponse, ReportStatus } from './types'
-import { runViva88 } from './viva88'
+import type {
+  CreateAccountWorkerRequest,
+  CreateAccountWorkerResponse,
+  ReportBatchSuper,
+  ReportStatus
+} from './types'
 
 const post = (message: CreateAccountWorkerResponse) => {
   process.parentPort.postMessage(message)
@@ -18,6 +23,10 @@ const post = (message: CreateAccountWorkerResponse) => {
 
 const report: ReportStatus = (event) => {
   post({ type: 'status', event })
+}
+
+const reportSuper: ReportBatchSuper = (event) => {
+  post({ type: 'batchSuper', event })
 }
 
 const run = async (
@@ -31,14 +40,23 @@ const run = async (
   )
   startPacing(bankerRules(payload.banker).pacing, createPaceScale(payload.paceLevel))
 
-  switch (payload.banker) {
-    case 'VIVA88':
-      return runViva88(payload, report, session)
-    case '3IN1BET':
-      return run3In1Bet(payload, report, session)
-    default:
-      return { success: false, message: `Banker ${payload.banker} is not supported` }
+  return runBanker(payload, report, session)
+}
+
+const execute = (message: CreateAccountWorkerRequest): Promise<CreateAccountResult> => {
+  if (message.type === 'startBatch') {
+    console.log(
+      `[CreateAccount:Worker] Start batch ${message.payload.banker} with ${message.payload.supers.length} supers`,
+      `pace ${message.payload.paceLevel}`
+    )
+    startPacing(
+      bankerRules(message.payload.banker).pacing,
+      createPaceScale(message.payload.paceLevel)
+    )
+    return runBatch(message.payload, report, reportSuper)
   }
+  if (message.type === 'start') return run(message.payload, message.session)
+  return Promise.resolve({ success: false, message: 'Unknown request' })
 }
 
 process.parentPort.on('message', async (event) => {
@@ -48,10 +66,10 @@ process.parentPort.on('message', async (event) => {
     requestStop()
     return
   }
-  if (message?.type !== 'start') return
+  if (message?.type !== 'start' && message?.type !== 'startBatch') return
 
   try {
-    const result = await run(message.payload, message.session)
+    const result = await execute(message)
     console.log('[CreateAccount:Worker] Done:', JSON.stringify(result))
     post({ type: 'done', result })
   } catch (error) {
