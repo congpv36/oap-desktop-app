@@ -380,6 +380,7 @@
     "exporting_file": "Exporting...",
     "export_saved": "Saved {{count}} tickets to file",
     "open_folder": "Show in folder",
-    "export_failed": "Export failed"
+    "export_failed": "Export failed",
+    "save_supers": "Save list account"
   }
 }

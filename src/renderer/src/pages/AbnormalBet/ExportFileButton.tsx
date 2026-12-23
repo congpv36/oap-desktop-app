@@ -46,7 +46,7 @@ export default function ExportFileButton({
   }
 
   return (
-    <div className="flex flex-col items-end gap-1">
+    <div className="relative">
       <Button
         size="sm"
         onClick={handleExport}
@@ -57,7 +57,7 @@ export default function ExportFileButton({
         {t(busy ? 'exporting_file' : 'export_file')}
       </Button>
       {saved && (
-        <div className="flex max-w-xl items-center gap-2 text-[11px]">
+        <div className="absolute right-0 top-full z-20 mt-1 flex w-max max-w-[min(36rem,70vw)] items-center gap-2 rounded bg-white/95 text-[11px]">
           <span className="truncate text-emerald-600" title={saved.path}>
             {t('export_saved', { count: saved.count })}: {saved.path}
           </span>
@@ -71,7 +71,11 @@ export default function ExportFileButton({
           </button>
         </div>
       )}
-      {error && <span className="text-[11px] text-red-500">{error}</span>}
+      {error && (
+        <span className="absolute right-0 top-full z-20 mt-1 w-max max-w-[min(36rem,70vw)] rounded bg-white/95 text-[11px] text-red-500">
+          {error}
+        </span>
+      )}
     </div>
   )
 }

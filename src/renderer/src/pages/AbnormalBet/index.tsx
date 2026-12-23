@@ -9,6 +9,7 @@ import {
   ReloadIcon,
   StopIcon
 } from '@radix-ui/react-icons'
+import DateInput from '@renderer/pages/AbnormalBet/DateInput'
 import ExportFileButton from '@renderer/pages/AbnormalBet/ExportFileButton'
 import {
   parseSuperList,
@@ -36,13 +37,15 @@ import {
   resolveDateRange,
   siteDateToIso,
   siteToday,
-  TICKET_COLUMNS
+  TICKET_COLUMNS,
+  toDayFirst
 } from '@shared/abnormalBet'
 
 import ActionBar from '@renderer/components/ActionBar'
 import { Card, controlClass, Field, Select } from '@renderer/components/Panel'
 import RunProgress from '@renderer/components/RunProgress'
 import { Button } from '@renderer/components/ui/button'
+import { Checkbox } from '@renderer/components/ui/checkbox'
 import { cn } from '@renderer/lib/utils'
 
 const STATUS_STYLES: Record<AbnormalSuperStatus, string> = {
@@ -74,6 +77,13 @@ const previewRange = (filter: CancelledBetsFilter, now: number): SiteRange | nul
   }
 }
 
+const SAVE_SUPERS_KEY = 'abnormalBet.saveSupers'
+const SUPERS_KEY = 'abnormalBet.supers'
+
+const readSaveSupers = () => localStorage.getItem(SAVE_SUPERS_KEY) === 'true'
+
+const readSavedSupers = () => (readSaveSupers() ? (localStorage.getItem(SUPERS_KEY) ?? '') : '')
+
 interface RunMessage {
   tone: 'error' | 'info' | 'success'
   text: string
@@ -82,7 +92,8 @@ interface RunMessage {
 export default function AbnormalBet() {
   const { t } = useTranslation('layout', { keyPrefix: 'abnormal_bet_page' })
 
-  const [supersText, setSupersText] = useState('')
+  const [supersText, setSupersText] = useState(readSavedSupers)
+  const [saveSupers, setSaveSupers] = useState(readSaveSupers)
   const [statuses, setStatuses] = useState<Record<string, AbnormalSuperStatus>>({})
   const [messages, setMessages] = useState<Record<string, string>>({})
   const [retryable, setRetryable] = useState<Record<string, boolean>>({})
@@ -187,6 +198,13 @@ export default function AbnormalBet() {
     setCopied(false)
   }
 
+  const toggleSaveSupers = (checked: boolean) => {
+    setSaveSupers(checked)
+    localStorage.setItem(SAVE_SUPERS_KEY, String(checked))
+    if (checked) localStorage.setItem(SUPERS_KEY, supersText)
+    else localStorage.removeItem(SUPERS_KEY)
+  }
+
   const updateFilter = (patch: Partial<CancelledBetsFilter>) => {
     if (locked) return
     setFilter((prev) => ({ ...prev, ...patch }))
@@ -209,6 +227,7 @@ export default function AbnormalBet() {
   const editSupers = (value: string) => {
     if (locked) return
     setSupersText(value)
+    if (saveSupers) localStorage.setItem(SUPERS_KEY, value)
     resetResult()
   }
 
@@ -292,7 +311,7 @@ export default function AbnormalBet() {
     if (!abnormalTickets.length) return
     const header = TICKET_COLUMNS.map((column) => column.label).join('\t')
     const lines = abnormalTickets.map((ticket) =>
-      TICKET_COLUMNS.map((column) => ticket[column.key]).join('\t')
+      TICKET_COLUMNS.map((column) => toDayFirst(ticket[column.key])).join('\t')
     )
     await navigator.clipboard.writeText([header, ...lines].join('\n'))
     setCopied(true)
@@ -334,7 +353,7 @@ export default function AbnormalBet() {
       <Card title={t('title')} description={t('title_desc')}>
         <div className="grid grid-cols-1 gap-x-6 gap-y-4 lg:grid-cols-2">
           <div className="flex min-w-0 flex-col gap-3">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)]">
               <Field label={t('banker')}>
                 <div
                   className={cn(
@@ -357,21 +376,17 @@ export default function AbnormalBet() {
               {filter.range === 'specific' && (
                 <>
                   <Field label={t('from_date')}>
-                    <input
-                      type="date"
+                    <DateInput
                       value={siteDateToIso(filter.fromDate)}
-                      onChange={(e) => updateFilter({ fromDate: isoToSiteDate(e.target.value) })}
+                      onChange={(value) => updateFilter({ fromDate: isoToSiteDate(value) })}
                       disabled={locked}
-                      className={cn(controlClass, 'disabled:bg-slate-50 disabled:text-slate-500')}
                     />
                   </Field>
                   <Field label={t('to_date')}>
-                    <input
-                      type="date"
+                    <DateInput
                       value={siteDateToIso(filter.toDate)}
-                      onChange={(e) => updateFilter({ toDate: isoToSiteDate(e.target.value) })}
+                      onChange={(value) => updateFilter({ toDate: isoToSiteDate(value) })}
                       disabled={locked}
-                      className={cn(controlClass, 'disabled:bg-slate-50 disabled:text-slate-500')}
                     />
                   </Field>
                 </>
@@ -383,7 +398,9 @@ export default function AbnormalBet() {
                 <span className="flex items-center gap-1.5 font-semibold text-main-color">
                   <CalendarIcon />
                   {t(`range_${filter.range}`)}
-                  <span className="font-normal tabular-nums text-slate-600">({rangeLabel})</span>
+                  <span className="font-normal tabular-nums text-slate-600">
+                    ({toDayFirst(rangeLabel)})
+                  </span>
                 </span>
               )}
               {invalidFilter && (
@@ -391,7 +408,20 @@ export default function AbnormalBet() {
               )}
             </div>
 
-            <Field label={t('super_list')} required>
+            <div className="flex min-w-0 flex-col gap-1">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[11px] font-medium text-slate-600">
+                  {t('super_list')}
+                  <span className="ml-0.5 text-red-500">*</span>
+                </span>
+                <label className="flex cursor-pointer items-center gap-2 text-[11px] text-slate-600">
+                  <Checkbox
+                    checked={saveSupers}
+                    onCheckedChange={(checked) => toggleSaveSupers(checked === true)}
+                  />
+                  {t('save_supers')}
+                </label>
+              </div>
               <div className="relative">
                 <textarea
                   value={supersText}
@@ -428,7 +458,7 @@ export default function AbnormalBet() {
                   {rows.length}/{MAX_ABNORMAL_SUPERS}
                 </span>
               </span>
-            </Field>
+            </div>
           </div>
 
           <div className="flex min-w-0 flex-col gap-1">
@@ -494,7 +524,7 @@ export default function AbnormalBet() {
         description={
           hasRun || running
             ? t('table_desc', {
-                range: rangeLabel,
+                range: toDayFirst(rangeLabel),
                 total: totalChecked,
                 count: abnormalTickets.length,
                 supers: abnormalSupers
@@ -502,23 +532,20 @@ export default function AbnormalBet() {
             : t('table_desc_idle')
         }
         extra={
-          abnormalTickets.length > 0 && (
-            <Button variant="ghost" size="sm" onClick={handleCopy} className="h-8 px-2">
-              {copied ? <CheckIcon /> : <ClipboardCopyIcon />}
-              {t(copied ? 'copied' : 'copy_table')}
-            </Button>
-          )
+          <div className="flex items-start gap-2">
+            {abnormalTickets.length > 0 && (
+              <>
+                <Button variant="ghost" size="sm" onClick={handleCopy} className="h-8 px-2">
+                  {copied ? <CheckIcon /> : <ClipboardCopyIcon />}
+                  {t(copied ? 'copied' : 'copy_table')}
+                </Button>
+                <ExportFileButton disabled={!hasRun || running} buildInput={buildExportInput} />
+              </>
+            )}
+          </div>
         }
       >
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-start justify-end gap-3">
-            <ExportFileButton
-              disabled={!hasRun || running || !abnormalTickets.length}
-              buildInput={buildExportInput}
-            />
-          </div>
-          <TicketTable tickets={abnormalTickets} />
-        </div>
+        <TicketTable tickets={abnormalTickets} />
       </Card>
 
       <ActionBar

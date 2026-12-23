@@ -186,4 +186,10 @@ export const filterError = (filter: CancelledBetsFilter) => {
   return null
 }
 
+export const toDayFirst = (text: string) =>
+  text.replace(
+    /\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g,
+    (_, month, day, year) => `${day.padStart(2, '0')}/${month.padStart(2, '0')}/${year}`
+  )
+
 export const isAbnormal = (ticket: CancelledTicket) => /abnormal/i.test(ticket.status)

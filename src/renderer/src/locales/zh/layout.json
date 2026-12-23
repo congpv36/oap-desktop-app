@@ -380,6 +380,7 @@
     "exporting_file": "导出中...",
     "export_saved": "已保存 {{count}} 张注单到文件",
     "open_folder": "打开文件夹",
-    "export_failed": "导出失败"
+    "export_failed": "导出失败",
+    "save_supers": "保存账号列表"
   }
 }

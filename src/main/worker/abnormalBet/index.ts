@@ -10,7 +10,8 @@ import {
   filterError,
   isAbnormal,
   MAX_ABNORMAL_SUPERS,
-  TICKET_COLUMNS
+  TICKET_COLUMNS,
+  toDayFirst
 } from '@shared/abnormalBet'
 import {
   app,
@@ -103,13 +104,13 @@ const handleStop = () => {
 const NUMERIC_COLUMNS = new Set(['odds', 'stake'])
 
 const toCell = (key: string, raw: string): XlsxCell => {
-  if (!NUMERIC_COLUMNS.has(key)) return raw
+  if (!NUMERIC_COLUMNS.has(key)) return toDayFirst(raw)
   const value = Number(raw.replace(/,/g, ''))
   return raw && Number.isFinite(value) ? value : raw
 }
 
 const fileStamp = (rangeLabel: string) =>
-  rangeLabel
+  toDayFirst(rangeLabel)
     .replace(/\//g, '-')
     .replace(/\s+/g, '')
     .replace(/[^0-9A-Za-z_-]/g, '_')

@@ -380,6 +380,7 @@
     "exporting_file": "Đang xuất...",
     "export_saved": "Đã lưu {{count}} vé ra file",
     "open_folder": "Mở thư mục",
-    "export_failed": "Xuất file thất bại"
+    "export_failed": "Xuất file thất bại",
+    "save_supers": "Lưu danh sách tài khoản"
   }
 }

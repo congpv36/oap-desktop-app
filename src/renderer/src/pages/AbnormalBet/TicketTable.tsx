@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChevronLeftIcon, ChevronRightIcon } from '@radix-ui/react-icons'
-import { type CancelledTicket, isAbnormal } from '@shared/abnormalBet'
+import { type CancelledTicket, isAbnormal, toDayFirst } from '@shared/abnormalBet'
 
 import { Button } from '@renderer/components/ui/button'
 import { cn } from '@renderer/lib/utils'
@@ -72,7 +72,7 @@ export default function TicketTable({ tickets }: { tickets: CancelledTicket[] })
                 <td className={`${CELL_CLASS} whitespace-nowrap text-center`}>{ticket.member}</td>
                 <td className={`${CELL_CLASS} whitespace-nowrap text-center tabular-nums`}>
                   <div className="text-slate-500">Ref No: {ticket.refNo}</div>
-                  <div>{ticket.transTime}</div>
+                  <div>{toDayFirst(ticket.transTime)}</div>
                 </td>
                 <td className={`${CELL_CLASS} min-w-[16rem] text-right`}>
                   <div
@@ -89,7 +89,7 @@ export default function TicketTable({ tickets }: { tickets: CancelledTicket[] })
                     <span className="font-medium">{ticket.sport}</span>
                     {ticket.league && <span> {ticket.league}</span>}
                   </div>
-                  <div className="tabular-nums text-slate-400">{ticket.eventDate}</div>
+                  <div className="tabular-nums text-slate-400">{toDayFirst(ticket.eventDate)}</div>
                 </td>
                 <td className={`${CELL_CLASS} whitespace-nowrap text-right tabular-nums`}>
                   <div
