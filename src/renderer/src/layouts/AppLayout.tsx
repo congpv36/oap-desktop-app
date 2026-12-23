@@ -3,6 +3,7 @@ import { Outlet, useLocation } from 'react-router-dom'
 import AppSidebar from '@renderer/layouts/AppSidebar'
 import AppTopBar from '@renderer/layouts/AppTopBar'
 import { isPathActive } from '@renderer/layouts/navItems'
+import AbnormalBet from '@renderer/pages/AbnormalBet'
 import ChangeMemberPassword from '@renderer/pages/ChangeMemberPassword'
 import CreateAccount from '@renderer/pages/CreateAccount'
 import WithdrawClose from '@renderer/pages/WithdrawClose'
@@ -10,7 +11,8 @@ import WithdrawClose from '@renderer/pages/WithdrawClose'
 const PAGES = [
   { path: 'create-account', element: <CreateAccount /> },
   { path: 'withdraw-close', element: <WithdrawClose /> },
-  { path: 'change-member-password', element: <ChangeMemberPassword /> }
+  { path: 'change-member-password', element: <ChangeMemberPassword /> },
+  { path: 'abnormal-bet', element: <AbnormalBet /> }
 ]
 
 const LayoutContent: React.FC = () => {
