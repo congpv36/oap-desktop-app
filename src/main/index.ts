@@ -11,6 +11,7 @@ import { stopAbnormalBetWorker } from '@/worker/abnormalBet'
 import { stopChangePasswordWorker } from '@/worker/changePassword'
 import { stopCreateAccountWorker } from '@/worker/createAccount'
 import { systemLogToFile } from '@/worker/lib/systemLogToFile'
+import { stopSuperCredentialWorker } from '@/worker/superCredential'
 
 let loginWindow: BrowserWindow | null = null
 let mainWindow: BrowserWindow | null = null
@@ -206,6 +207,7 @@ app.on('before-quit', () => {
   stopCreateAccountWorker()
   stopChangePasswordWorker()
   stopAbnormalBetWorker()
+  stopSuperCredentialWorker()
 })
 
 app.on('window-all-closed', async () => {

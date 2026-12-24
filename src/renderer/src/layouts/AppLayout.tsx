@@ -6,12 +6,14 @@ import { isPathActive } from '@renderer/layouts/navItems'
 import AbnormalBet from '@renderer/pages/AbnormalBet'
 import ChangeMemberPassword from '@renderer/pages/ChangeMemberPassword'
 import CreateAccount from '@renderer/pages/CreateAccount'
+import SuperCredential from '@renderer/pages/SuperCredential'
 import WithdrawClose from '@renderer/pages/WithdrawClose'
 
 const PAGES = [
   { path: 'create-account', element: <CreateAccount /> },
   { path: 'withdraw-close', element: <WithdrawClose /> },
   { path: 'change-member-password', element: <ChangeMemberPassword /> },
+  { path: 'super-credential', element: <SuperCredential /> },
   { path: 'abnormal-bet', element: <AbnormalBet /> }
 ]
 
