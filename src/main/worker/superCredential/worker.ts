@@ -13,13 +13,15 @@ import { FieldError } from '../createAccount/errors'
 import { pace, startPacing } from '../createAccount/pacing'
 import { isStopRequested, requestStop } from '../lib/stopSignal'
 import { RejectedError } from './errors'
+import { changeThreeInOneSuperCredential } from './threeInOne'
 import type { SuperCredentialWorkerRequest, SuperCredentialWorkerResponse } from './types'
 import { changeViva88SuperCredential } from './viva88'
 
 type ChangeOne = (mode: SuperCredentialMode, item: SuperCredentialItem) => Promise<void>
 
 const CHANGERS: Record<SuperCredentialBanker, ChangeOne> = {
-  VIVA88: changeViva88SuperCredential
+  VIVA88: changeViva88SuperCredential,
+  '3IN1BET': changeThreeInOneSuperCredential
 }
 
 const post = (message: SuperCredentialWorkerResponse) => {

@@ -28,7 +28,7 @@ const validatePayload = (payload: SuperCredentialPayload) => {
     (item) => !item.loginName?.trim() || !item.password || !item.securityCode
   )
   if (missing) return `Missing login, password or security code (${missing.loginName || 'empty'})`
-  const invalid = payload.items.find((item) => checkNewValue(payload.mode, item))
+  const invalid = payload.items.find((item) => checkNewValue(payload.banker, payload.mode, item))
   if (invalid) return `Invalid new ${payload.mode} for ${invalid.loginName}`
   return null
 }

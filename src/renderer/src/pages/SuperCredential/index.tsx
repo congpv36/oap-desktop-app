@@ -164,9 +164,12 @@ export default function SuperCredential({
   const valueErrors = useMemo(
     () =>
       Object.fromEntries(
-        items.map((item, index) => [item.id, rows[index].error ? null : checkNewValue(mode, item)])
+        items.map((item, index) => [
+          item.id,
+          rows[index].error ? null : checkNewValue(banker, mode, item)
+        ])
       ),
-    [items, rows, mode]
+    [items, rows, mode, banker]
   )
   const invalidRows = rows.filter((row) => row.error)
   const invalidValues = items.filter((item) => valueErrors[item.id])
@@ -546,7 +549,7 @@ export default function SuperCredential({
                   {t('fill_all')}
                 </Button>
               </div>
-              <span className="text-[11px] text-slate-500">{t(`rule_${mode}`)}</span>
+              <span className="text-[11px] text-slate-500">{t(`rule_${mode}_${banker}`)}</span>
             </Field>
 
             <div className="flex flex-wrap items-center gap-2">
