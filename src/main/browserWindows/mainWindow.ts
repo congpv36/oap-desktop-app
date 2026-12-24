@@ -4,6 +4,7 @@ import { is } from '@electron-toolkit/utils'
 import { app, BrowserWindow, ipcMain } from 'electron'
 
 import { setupAutoUpdater } from '@/browserWindows/service/setupAutoUpdater'
+import { registerAbnormalBetHandlers } from '@/worker/abnormalBet'
 import { registerChangePasswordHandlers } from '@/worker/changePassword'
 import { registerCreateAccountHandlers } from '@/worker/createAccount'
 import { systemLogToFile } from '@/worker/lib/systemLogToFile'
@@ -70,6 +71,7 @@ export async function createMainWindow() {
   registerCreateAccountHandlers()
   registerChangePasswordHandlers()
   registerWithdrawCloseHandlers()
+  registerAbnormalBetHandlers()
 
   return mainWindow
 }

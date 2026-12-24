@@ -7,6 +7,7 @@ import { app, BrowserWindow, ipcMain, shell } from 'electron'
 import { autoUpdater } from 'electron-updater'
 
 import { createMainWindow } from '@/browserWindows/mainWindow'
+import { stopAbnormalBetWorker } from '@/worker/abnormalBet'
 import { stopChangePasswordWorker } from '@/worker/changePassword'
 import { stopCreateAccountWorker } from '@/worker/createAccount'
 import { systemLogToFile } from '@/worker/lib/systemLogToFile'
@@ -204,6 +205,7 @@ app.on('activate', function () {
 app.on('before-quit', () => {
   stopCreateAccountWorker()
   stopChangePasswordWorker()
+  stopAbnormalBetWorker()
 })
 
 app.on('window-all-closed', async () => {
