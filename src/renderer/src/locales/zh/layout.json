@@ -370,6 +370,8 @@
     "run_stopped": "已停止异常注单检查",
     "range_yesterday": "Yesterday",
     "range_specific": "Specific Dates",
+    "site_timezone": "网站时间 GMT-4",
+    "site_timezone_hint": "Viva88 使用 GMT-4 时间，比越南慢 11 小时。越南时间上午 11:00 之前，Yesterday 指的是前天。",
     "from_date": "开始日期",
     "to_date": "结束日期",
     "filter_error_invalid_range": "日期范围无效",

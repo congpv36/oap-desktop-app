@@ -370,6 +370,8 @@
     "run_stopped": "Abnormal bet check stopped",
     "range_yesterday": "Yesterday",
     "range_specific": "Specific Dates",
+    "site_timezone": "site time GMT-4",
+    "site_timezone_hint": "Viva88 uses GMT-4, 11 hours behind Vietnam. Before 11:00 AM (Vietnam time), Yesterday is the day before yesterday.",
     "from_date": "From date",
     "to_date": "To date",
     "filter_error_invalid_range": "Invalid date range",

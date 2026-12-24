@@ -370,6 +370,8 @@
     "run_stopped": "Đã dừng kiểm tra Abnormal Bet",
     "range_yesterday": "Yesterday",
     "range_specific": "Specific Dates",
+    "site_timezone": "giờ site GMT-4",
+    "site_timezone_hint": "Viva88 dùng giờ GMT-4, chậm hơn Việt Nam 11 tiếng. Trước 11:00 sáng (giờ Việt Nam), Yesterday là ngày trước hôm qua.",
     "from_date": "Từ ngày",
     "to_date": "Đến ngày",
     "filter_error_invalid_range": "Khoảng ngày không hợp lệ",
