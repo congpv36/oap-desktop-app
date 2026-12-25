@@ -11,19 +11,15 @@ import {
   withdrawCredit
 } from './viva88'
 
+export const locateViva88Master = (site: ViVaSession, name: string) => findMaster(site, name.trim())
+
 export const processViva88Master = async (
   site: ViVaSession,
   upline: string,
   item: WithdrawCloseItem,
+  master: CreditRow,
   { log, report, skip }: MasterReporter
 ) => {
-  const master = await findMaster(site, item.master.trim())
-  if (!master) {
-    console.log(`[WithdrawClose] Master ${item.master} not found under ${upline}`)
-    skip('not_found')
-    return
-  }
-
   if (master.closed && !item.closedByRun) {
     console.log(`[WithdrawClose] Master ${master.username} is already closed, skipped`)
     skip('already_closed')
