@@ -104,35 +104,56 @@ const widthOf = (rows: XlsxCell[][], column: number) =>
     Math.max(6, ...rows.slice(0, 500).map((row) => String(row[column] ?? '').length + 2))
   )
 
-export const buildXlsx = (sheetName: string, header: string[], rows: XlsxCell[][]) => {
+export interface XlsxSheet {
+  name: string
+  header: string[]
+  rows: XlsxCell[][]
+  footer?: XlsxCell[]
+}
+
+const HEADER_STYLE = 1
+const FOOTER_STYLE = 2
+
+const sheetTitle = (name: string) => name.replace(/[\\/?*[\]:]/g, ' ').slice(0, 31) || 'Sheet'
+
+const sheetXml = ({ header, rows, footer }: XlsxSheet) => {
   const all = [header, ...rows]
+  const lines = footer ? [...all, footer] : all
   const lastColumn = columnName(header.length - 1)
   const cols = header
     .map((_, index) => {
       const n = index + 1
-      return `<col min="${n}" max="${n}" width="${widthOf(all, index)}" customWidth="1"/>`
+      return `<col min="${n}" max="${n}" width="${widthOf(lines, index)}" customWidth="1"/>`
     })
     .join('')
-  const sheetRows = all
+  const styleOf = (rowIndex: number) =>
+    rowIndex === 0 ? HEADER_STYLE : rowIndex >= all.length ? FOOTER_STYLE : 0
+  const sheetRows = lines
     .map(
       (row, rowIndex) =>
         `<row r="${rowIndex + 1}">${row
           .map((value, column) =>
-            cellXml(value, `${columnName(column)}${rowIndex + 1}`, rowIndex === 0 ? 1 : 0)
+            cellXml(value, `${columnName(column)}${rowIndex + 1}`, styleOf(rowIndex))
           )
           .join('')}</row>`
     )
     .join('')
 
-  const sheet =
+  return (
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
     `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
-    `<dimension ref="A1:${lastColumn}${all.length}"/>` +
+    `<dimension ref="A1:${lastColumn}${lines.length}"/>` +
     `<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>` +
     `<cols>${cols}</cols>` +
     `<sheetData>${sheetRows}</sheetData>` +
     `<autoFilter ref="A1:${lastColumn}${all.length}"/>` +
     `</worksheet>`
+  )
+}
+
+export const buildXlsx = (sheets: XlsxSheet[]) => {
+  const names = sheets.map((sheet) => escapeXml(sheetTitle(sheet.name)))
+  const sheetIds = sheets.map((_, index) => index + 1)
 
   return zip([
     {
@@ -143,7 +164,12 @@ export const buildXlsx = (sheetName: string, header: string[], rows: XlsxCell[][
         `<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>` +
         `<Default Extension="xml" ContentType="application/xml"/>` +
         `<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>` +
-        `<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>` +
+        sheetIds
+          .map(
+            (id) =>
+              `<Override PartName="/xl/worksheets/sheet${id}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`
+          )
+          .join('') +
         `<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>` +
         `</Types>`
     },
@@ -160,8 +186,15 @@ export const buildXlsx = (sheetName: string, header: string[], rows: XlsxCell[][
       content:
         `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
         `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">` +
-        `<sheets><sheet name="${escapeXml(sheetName.slice(0, 31))}" sheetId="1" r:id="rId1"/></sheets>` +
-        `<definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">'${escapeXml(sheetName.slice(0, 31))}'!$A$1:$${lastColumn}$${all.length}</definedName></definedNames>` +
+        `<sheets>${sheetIds
+          .map((id, index) => `<sheet name="${names[index]}" sheetId="${id}" r:id="rId${id}"/>`)
+          .join('')}</sheets>` +
+        `<definedNames>${sheets
+          .map(
+            (sheet, index) =>
+              `<definedName name="_xlnm._FilterDatabase" localSheetId="${index}" hidden="1">'${names[index].replace(/'/g, "''")}'!$A$1:$${columnName(sheet.header.length - 1)}$${sheet.rows.length + 1}</definedName>`
+          )
+          .join('')}</definedNames>` +
         `</workbook>`
     },
     {
@@ -169,8 +202,13 @@ export const buildXlsx = (sheetName: string, header: string[], rows: XlsxCell[][
       content:
         `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
         `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
-        `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>` +
-        `<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>` +
+        sheetIds
+          .map(
+            (id) =>
+              `<Relationship Id="rId${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${id}.xml"/>`
+          )
+          .join('') +
+        `<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>` +
         `</Relationships>`
     },
     {
@@ -178,14 +216,17 @@ export const buildXlsx = (sheetName: string, header: string[], rows: XlsxCell[][
       content:
         `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
         `<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
-        `<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts>` +
-        `<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF3F6AA1"/><bgColor indexed="64"/></patternFill></fill></fills>` +
+        `<fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFC00000"/><name val="Calibri"/></font></fonts>` +
+        `<fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF3F6AA1"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFDECEC"/><bgColor indexed="64"/></patternFill></fill></fills>` +
         `<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>` +
         `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>` +
-        `<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs>` +
+        `<cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="0" fontId="2" fillId="3" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs>` +
         `<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>` +
         `</styleSheet>`
     },
-    { name: 'xl/worksheets/sheet1.xml', content: sheet }
+    ...sheets.map((sheet, index) => ({
+      name: `xl/worksheets/sheet${index + 1}.xml`,
+      content: sheetXml(sheet)
+    }))
   ])
 }

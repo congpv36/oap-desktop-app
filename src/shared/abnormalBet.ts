@@ -100,9 +100,18 @@ export interface AbnormalBetResult {
   message?: string
 }
 
+export interface AbnormalSummaryLabels {
+  sheet: string
+  superName: string
+  count: string
+  points: string
+  total: string
+}
+
 export interface AbnormalExportInput {
   rangeLabel: string
   tickets: CancelledTicket[]
+  summaryLabels?: AbnormalSummaryLabels
 }
 
 export interface AbnormalExportResult {
@@ -193,3 +202,39 @@ export const toDayFirst = (text: string) =>
   )
 
 export const isAbnormal = (ticket: CancelledTicket) => /abnormal/i.test(ticket.status)
+
+export const parseStake = (text: string) => {
+  const value = Number(String(text ?? '').replace(/[,\s]/g, ''))
+  return Number.isFinite(value) ? value : 0
+}
+
+export const formatPoints = (value: number) =>
+  value.toLocaleString('en-US', { maximumFractionDigits: 2 })
+
+export interface SuperSummaryRow {
+  superName: string
+  count: number
+  stake: number
+}
+
+export interface SuperSummary {
+  rows: SuperSummaryRow[]
+  count: number
+  stake: number
+}
+
+export const summarizeBySuper = (tickets: CancelledTicket[]): SuperSummary => {
+  const bySuper = new Map<string, SuperSummaryRow>()
+  tickets.filter(isAbnormal).forEach((ticket) => {
+    const row = bySuper.get(ticket.superName) ?? { superName: ticket.superName, count: 0, stake: 0 }
+    row.count++
+    row.stake += parseStake(ticket.stake)
+    bySuper.set(ticket.superName, row)
+  })
+  const rows = [...bySuper.values()]
+  return {
+    rows,
+    count: rows.reduce((sum, row) => sum + row.count, 0),
+    stake: rows.reduce((sum, row) => sum + row.stake, 0)
+  }
+}

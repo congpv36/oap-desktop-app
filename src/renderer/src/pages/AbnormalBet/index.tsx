@@ -16,6 +16,7 @@ import {
   type SuperRow,
   toPayloadSupers
 } from '@renderer/pages/AbnormalBet/superList'
+import SuperSummaryCard from '@renderer/pages/AbnormalBet/SuperSummaryCard'
 import TicketTable from '@renderer/pages/AbnormalBet/TicketTable'
 import { formatClock } from '@renderer/pages/CreateAccount/PaceControl'
 import {
@@ -30,6 +31,7 @@ import {
   type DateRangeKey,
   defaultFilter,
   filterError,
+  formatPoints,
   formatRange,
   isAbnormal,
   isoToSiteDate,
@@ -37,6 +39,7 @@ import {
   resolveDateRange,
   siteDateToIso,
   siteToday,
+  summarizeBySuper,
   TICKET_COLUMNS,
   toDayFirst
 } from '@shared/abnormalBet'
@@ -46,6 +49,7 @@ import { Card, controlClass, Field, Select } from '@renderer/components/Panel'
 import RunProgress from '@renderer/components/RunProgress'
 import { Button } from '@renderer/components/ui/button'
 import { Checkbox } from '@renderer/components/ui/checkbox'
+import { copyTable } from '@renderer/lib/clipboard'
 import { cn } from '@renderer/lib/utils'
 
 const STATUS_STYLES: Record<AbnormalSuperStatus, string> = {
@@ -170,9 +174,9 @@ export default function AbnormalBet() {
     () => rows.flatMap((row) => (tickets[row.id] ?? []).filter(isAbnormal)),
     [rows, tickets]
   )
+  const summary = useMemo(() => summarizeBySuper(abnormalTickets), [abnormalTickets])
   const totalChecked = rows.reduce((sum, row) => sum + (checked[row.id] ?? 0), 0)
-  const abnormalCount = (id: string) => tickets[id]?.filter(isAbnormal).length ?? 0
-  const abnormalSupers = rows.filter((row) => abnormalCount(row.id) > 0).length
+  const superSummary = (id: string) => summarizeBySuper(tickets[id] ?? [])
 
   const canStart = !locked && rows.length > 0 && !invalidRows.length && !invalidFilter
   const continueRows = useMemo(
@@ -309,15 +313,26 @@ export default function AbnormalBet() {
 
   const handleCopy = async () => {
     if (!abnormalTickets.length) return
-    const header = TICKET_COLUMNS.map((column) => column.label).join('\t')
-    const lines = abnormalTickets.map((ticket) =>
-      TICKET_COLUMNS.map((column) => toDayFirst(ticket[column.key])).join('\t')
+    await copyTable(
+      abnormalTickets.map((ticket) =>
+        TICKET_COLUMNS.map((column) => toDayFirst(ticket[column.key]))
+      ),
+      TICKET_COLUMNS.map((column) => column.label)
     )
-    await navigator.clipboard.writeText([header, ...lines].join('\n'))
     setCopied(true)
   }
 
-  const buildExportInput = () => ({ rangeLabel, tickets: abnormalTickets })
+  const buildExportInput = () => ({
+    rangeLabel,
+    tickets: abnormalTickets,
+    summaryLabels: {
+      sheet: t('summary_sheet'),
+      superName: t('summary_col_super'),
+      count: t('summary_col_count'),
+      points: t('summary_col_points'),
+      total: t('summary_total')
+    }
+  })
 
   const logStatus = (row: SuperRow) => {
     if (row.error) {
@@ -328,9 +343,9 @@ export default function AbnormalBet() {
     }
     const status = statuses[row.id] ?? 'pending'
     if (status === 'done') {
-      const found = abnormalCount(row.id)
+      const { count: found, stake } = superSummary(row.id)
       return {
-        text: t('status_done_detail', { checked: checked[row.id] ?? 0, count: found }),
+        text: t('status_done_detail', { count: found, points: formatPoints(stake) }),
         className: found ? 'font-bold text-red-600' : STATUS_STYLES.done
       }
     }
@@ -535,6 +550,8 @@ export default function AbnormalBet() {
         </div>
       </Card>
 
+      {(hasRun || running) && <SuperSummaryCard summary={summary} />}
+
       <Card
         title={t('table_title')}
         description={
@@ -543,7 +560,7 @@ export default function AbnormalBet() {
                 range: toDayFirst(rangeLabel),
                 total: totalChecked,
                 count: abnormalTickets.length,
-                supers: abnormalSupers
+                supers: summary.rows.length
               })
             : t('table_desc_idle')
         }

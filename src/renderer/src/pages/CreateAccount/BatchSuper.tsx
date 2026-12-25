@@ -63,6 +63,7 @@ import { Card, controlClass, Field, Select } from '@renderer/components/Panel'
 import RunProgress from '@renderer/components/RunProgress'
 import { Button } from '@renderer/components/ui/button'
 import { Checkbox } from '@renderer/components/ui/checkbox'
+import { copyTable } from '@renderer/lib/clipboard'
 import { cn } from '@renderer/lib/utils'
 
 const BANKERS = ['VIVA88', '3IN1BET']
@@ -429,12 +430,12 @@ export default function BatchSuper({
   }
 
   const copySuccess = async (tier: Tier, items: BatchAccountRow[]) => {
-    await navigator.clipboard.writeText(
-      items
-        .map((item) =>
-          [item.loginName, item.password, ...(tier === 'member' ? [] : [item.code])].join('\t')
-        )
-        .join('\n')
+    await copyTable(
+      items.map((item) => [
+        item.loginName,
+        item.password,
+        ...(tier === 'member' ? [] : [item.code])
+      ])
     )
     setCopiedCounts((prev) => ({ ...prev, [tier]: items.length }))
   }

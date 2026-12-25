@@ -38,6 +38,7 @@ import { Card, controlClass, Field, Select } from '@renderer/components/Panel'
 import RunProgress from '@renderer/components/RunProgress'
 import { Button } from '@renderer/components/ui/button'
 import { Checkbox } from '@renderer/components/ui/checkbox'
+import { copyTable } from '@renderer/lib/clipboard'
 import { cn } from '@renderer/lib/utils'
 
 const PACE_LEVEL_KEY = 'changePassword.paceLevel'
@@ -355,9 +356,9 @@ export default function ChangeMemberPassword() {
   const handleCopy = async () => {
     const lines = rows
       .filter((row) => isDone(statuses[row.id]))
-      .map((row) => `${row.account}\t${logPassword(row)}`)
+      .map((row) => [row.account, logPassword(row)])
     if (!lines.length) return
-    await navigator.clipboard.writeText(lines.join('\n'))
+    await copyTable(lines)
     setCopied(true)
   }
 
