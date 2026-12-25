@@ -1,27 +1,31 @@
-import type { CreateAccountCredentials, Level, LoginErrorField } from './createAccount'
+import type { Level } from './createAccount'
 import type { PaceLevel, PaceRange } from './pacing'
 
 export const WITHDRAW_CLOSE_BANKERS = ['VIVA88', '3IN1BET']
 
+export const MAX_WITHDRAW_SUPERS = 100
+
 export const WITHDRAW_CLOSE_CHANNEL = {
-  login: 'WithdrawClose:Login',
-  logout: 'WithdrawClose:Logout',
   start: 'WithdrawClose:Start',
   stop: 'WithdrawClose:Stop',
-  status: 'WithdrawClose:Status'
+  status: 'WithdrawClose:Status',
+  superStatus: 'WithdrawClose:SuperStatus'
 } as const
 
-export interface WithdrawCloseLoginRequest {
-  banker: string
-  level: Level
-  auth: CreateAccountCredentials
+export interface WithdrawCloseSuper {
+  id: string
+  loginName: string
+  password: string
+  securityCode: string
 }
 
-export interface WithdrawCloseLoginResult {
-  success: boolean
-  message?: string
-  field?: LoginErrorField
+export type SuperLoginState = 'logging_in' | 'ready' | 'failed'
+
+export interface WithdrawCloseSuperEvent {
+  id: string
+  state: SuperLoginState
   accountName?: string
+  message?: string
 }
 
 export type WithdrawCloseStatus =
@@ -54,11 +58,15 @@ export interface MasterLog {
 export interface WithdrawCloseItem {
   id: string
   master: string
+  superId: string
   closedByRun?: boolean
 }
 
 export interface WithdrawClosePayload {
+  banker: string
+  level: Level
   paceLevel: PaceLevel
+  supers: WithdrawCloseSuper[]
   items: WithdrawCloseItem[]
 }
 

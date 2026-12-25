@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
-import { CheckIcon, CrossCircledIcon, PlayIcon, ReloadIcon, StopIcon } from '@radix-ui/react-icons'
+import { CrossCircledIcon, PlayIcon, ReloadIcon, StopIcon } from '@radix-ui/react-icons'
 import { useFormatDuration } from '@renderer/pages/CreateAccount/PaceControl'
 import MasterLogList, {
-  type MasterRow,
-  parseMasters
+  buildSuperGroups,
+  type MasterRow
 } from '@renderer/pages/WithdrawClose/MasterLogList'
-import type { CreateAccountCredentials, Level, LoginErrorField } from '@shared/createAccount'
+import SuperMasterTable from '@renderer/pages/WithdrawClose/SuperMasterTable'
+import type { Level } from '@shared/createAccount'
 import {
   DEFAULT_PACE_LEVEL,
   isPaceLevel,
@@ -18,57 +19,46 @@ import {
   ESTIMATE_SHAPE,
   estimateWithdrawClose,
   type MasterLog,
+  MAX_WITHDRAW_SUPERS,
   WITHDRAW_CLOSE_BANKERS,
   WITHDRAW_CLOSE_CHANNEL,
-  type WithdrawCloseLoginResult,
+  type WithdrawClosePayload,
   type WithdrawCloseResult,
   type WithdrawCloseStatus,
-  type WithdrawCloseStatusEvent
+  type WithdrawCloseStatusEvent,
+  type WithdrawCloseSuperEvent
 } from '@shared/withdrawClose'
 
 import ActionBar from '@renderer/components/ActionBar'
-import { Card, controlClass, errorClass, Field, Select } from '@renderer/components/Panel'
+import { Card, controlClass, Field, Select } from '@renderer/components/Panel'
 import RunProgress from '@renderer/components/RunProgress'
 import { Button } from '@renderer/components/ui/button'
 import { Checkbox } from '@renderer/components/ui/checkbox'
+import {
+  parseSuperCredentials,
+  type SuperCredentialRow,
+  type SuperRowError,
+  toSuperCredentials
+} from '@renderer/lib/superList'
 import { cn } from '@renderer/lib/utils'
-
-type AccountForm = CreateAccountCredentials
 
 const LEVELS: Level[] = ['super']
 
-const ACCOUNT_FIELDS = [
-  { key: 'loginName', label: 'login_name', placeholder: 'login_name_placeholder' },
-  { key: 'password', label: 'password', placeholder: 'password_placeholder' },
-  { key: 'securityCode', label: 'security_code', placeholder: 'security_code_placeholder' }
-] as const satisfies readonly { key: keyof AccountForm; label: string; placeholder: string }[]
-
-const EMPTY_FORM: AccountForm = { loginName: '', password: '', securityCode: '' }
-
-const SAVE_AUTH_KEY = 'withdrawClose.saveAuth'
+const SAVE_SUPERS_KEY = 'withdrawClose.saveSupers'
 const PACE_LEVEL_KEY = 'withdrawClose.paceLevel'
-const savedAuthKey = (banker: string) => `withdrawClose.auth.${banker}`
+const LEGACY_AUTH_KEYS = [
+  'withdrawClose.saveAuth',
+  ...WITHDRAW_CLOSE_BANKERS.map((banker) => `withdrawClose.auth.${banker}`)
+]
+const savedSupersKey = (banker: string) => `withdrawClose.supers.${banker}`
 
-const readSaveAuth = () => localStorage.getItem(SAVE_AUTH_KEY) === 'true'
+const readSaveSupers = () => localStorage.getItem(SAVE_SUPERS_KEY) === 'true'
 
-const readSavedForm = (banker: string): AccountForm => {
-  if (!readSaveAuth()) return EMPTY_FORM
-  try {
-    const saved = JSON.parse(localStorage.getItem(savedAuthKey(banker)) ?? 'null')
-    if (!saved || typeof saved !== 'object') return EMPTY_FORM
-    return Object.fromEntries(
-      Object.keys(EMPTY_FORM).map((key) => [key, typeof saved[key] === 'string' ? saved[key] : ''])
-    ) as unknown as AccountForm
-  } catch {
-    return EMPTY_FORM
-  }
-}
+const readSavedSupers = (banker: string) =>
+  readSaveSupers() ? (localStorage.getItem(savedSupersKey(banker)) ?? '') : ''
 
-const writeSavedForm = (banker: string, form: AccountForm) =>
-  localStorage.setItem(savedAuthKey(banker), JSON.stringify(form))
-
-const clearSavedForms = () =>
-  WITHDRAW_CLOSE_BANKERS.forEach((banker) => localStorage.removeItem(savedAuthKey(banker)))
+const clearSavedSupers = () =>
+  WITHDRAW_CLOSE_BANKERS.forEach((banker) => localStorage.removeItem(savedSupersKey(banker)))
 
 const readPaceLevel = (): PaceLevel => {
   const saved = localStorage.getItem(PACE_LEVEL_KEY)
@@ -84,17 +74,25 @@ const PROGRESS_SEGMENTS: { status: Exclude<WithdrawCloseStatus, 'pending'>; colo
   { status: 'processing', color: 'bg-amber-400' }
 ]
 
-type Phase = 'idle' | 'login' | 'running'
-
-interface LoginError {
-  field?: LoginErrorField
-  message: string
-}
+const TEXTAREA_CLASS =
+  'custom-scrollbar h-auto resize-y py-2 pr-8 font-mono text-xs leading-5 disabled:bg-slate-50 disabled:text-slate-500'
 
 interface RunMessage {
   tone: 'error' | 'info' | 'success'
   text: string
 }
+
+const ClearButton = ({ title, onClick }: { title: string; onClick: () => void }) => (
+  <button
+    type="button"
+    tabIndex={-1}
+    title={title}
+    onClick={onClick}
+    className="absolute right-2.5 top-2.5 text-slate-400 transition-colors hover:text-slate-600"
+  >
+    <CrossCircledIcon className="size-4" />
+  </button>
+)
 
 export default function WithdrawClose() {
   const { t } = useTranslation('layout', { keyPrefix: 'withdraw_close_page' })
@@ -103,33 +101,31 @@ export default function WithdrawClose() {
 
   const [banker, setBanker] = useState(WITHDRAW_CLOSE_BANKERS[0])
   const [level, setLevel] = useState<Level>('super')
-  const [form, setForm] = useState<AccountForm>(() => readSavedForm(WITHDRAW_CLOSE_BANKERS[0]))
-  const [saveAuth, setSaveAuth] = useState(readSaveAuth)
-  const [touched, setTouched] = useState<Partial<Record<keyof AccountForm, boolean>>>({})
-  const [loginError, setLoginError] = useState<LoginError | null>(null)
-  const [siteAccount, setSiteAccount] = useState('')
-  const [accountsText, setAccountsText] = useState('')
+  const [supersText, setSupersText] = useState(() => readSavedSupers(WITHDRAW_CLOSE_BANKERS[0]))
+  const [saveSupers, setSaveSupers] = useState(readSaveSupers)
+  const [masters, setMasters] = useState<Record<string, string>>({})
   const [paceLevel, setPaceLevel] = useState<PaceLevel>(readPaceLevel)
+  const [superStates, setSuperStates] = useState<Record<string, WithdrawCloseSuperEvent>>({})
   const [statuses, setStatuses] = useState<Record<string, WithdrawCloseStatus>>({})
   const [messages, setMessages] = useState<Record<string, string>>({})
   const [logs, setLogs] = useState<Record<string, MasterLog>>({})
   const [finalIds, setFinalIds] = useState<Record<string, boolean>>({})
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
-  const [phase, setPhase] = useState<Phase>('idle')
+  const [running, setRunning] = useState(false)
   const [stopping, setStopping] = useState(false)
   const [hasRun, setHasRun] = useState(false)
   const [runMessage, setRunMessage] = useState<RunMessage | null>(null)
 
-  const busy = phase !== 'idle'
-  const running = phase === 'running'
-  const locked = busy || hasRun
-  const rows = useMemo(() => parseMasters(accountsText), [accountsText])
-  const duplicateCount = rows.filter((row) => row.duplicate).length
-  const missingFields = ACCOUNT_FIELDS.filter((field) => !form[field.key].trim())
+  const locked = running || hasRun
+  const supers = useMemo(() => parseSuperCredentials(supersText, MAX_WITHDRAW_SUPERS), [supersText])
+  const invalidSupers = supers.filter(
+    (row): row is SuperCredentialRow & { error: SuperRowError } => !!row.error
+  )
+  const groups = useMemo(() => buildSuperGroups(supers, masters), [supers, masters])
+  const rows = useMemo(() => groups.flatMap((group) => group.rows), [groups])
+  const invalidMasters = rows.filter((row) => row.error).length
 
-  useEffect(() => {
-    window.electron.ipcRenderer.invoke(WITHDRAW_CLOSE_CHANNEL.logout)
-  }, [])
+  useEffect(() => LEGACY_AUTH_KEYS.forEach((key) => localStorage.removeItem(key)), [])
 
   useEffect(
     () =>
@@ -148,6 +144,16 @@ export default function WithdrawClose() {
           })
           if (log) setLogs((prev) => ({ ...prev, [id]: log }))
         }
+      ),
+    []
+  )
+
+  useEffect(
+    () =>
+      window.electron.ipcRenderer.on(
+        WITHDRAW_CLOSE_CHANNEL.superStatus,
+        (_event, event: WithdrawCloseSuperEvent) =>
+          setSuperStates((prev) => ({ ...prev, [event.id]: event }))
       ),
     []
   )
@@ -175,63 +181,45 @@ export default function WithdrawClose() {
   const continueRows = rows.filter(
     (row) => !finalIds[row.id] && (statuses[row.id] === 'stopped' || statuses[row.id] === 'failed')
   )
-  const canStart = !locked && rows.length > 0 && !duplicateCount
-  const canContinue = hasRun && !busy && continueRows.length > 0
+  const canStart =
+    !locked && supers.length > 0 && !invalidSupers.length && rows.length > 0 && !invalidMasters
+  const canContinue = hasRun && !running && continueRows.length > 0
 
-  const fieldError = (field: (typeof ACCOUNT_FIELDS)[number]) => {
-    if (touched[field.key] && !form[field.key].trim()) return tc(`${field.label}_required`)
-    if (loginError?.field === field.key) return tc(`login_error_${field.key}`)
-    return undefined
-  }
-
-  const updateForm = (key: keyof AccountForm, value: string) => {
-    if (busy) return
-    setForm((prev) => ({ ...prev, [key]: value }))
-    setLoginError((prev) => (prev && (!prev.field || prev.field === key) ? null : prev))
-  }
-
-  const login = async () => {
-    setPhase('login')
-    setLoginError(null)
-    setSiteAccount('')
-    try {
-      const result: WithdrawCloseLoginResult = await window.electron.ipcRenderer.invoke(
-        WITHDRAW_CLOSE_CHANNEL.login,
-        { banker, level, auth: form }
-      )
-      if (!result.success) {
-        setLoginError({ field: result.field, message: result.message || tc('login_failed') })
-        return false
-      }
-      if (saveAuth) writeSavedForm(banker, form)
-      setSiteAccount(result.accountName ?? '')
-      return true
-    } catch (error) {
-      setLoginError({ message: error instanceof Error ? error.message : String(error) })
-      return false
-    }
+  const editSupers = (value: string) => {
+    if (locked) return
+    setSupersText(value)
+    if (saveSupers) localStorage.setItem(savedSupersKey(banker), value)
   }
 
   const run = async (items: MasterRow[]) => {
     const ids = new Set(items.map((row) => row.id))
+    const forget = <T,>(prev: Record<string, T>) =>
+      Object.fromEntries(Object.entries(prev).filter(([id]) => !ids.has(id)))
     setStatuses((prev) => ({
       ...prev,
       ...Object.fromEntries(items.map((row) => [row.id, 'pending']))
     }))
-    setMessages((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => !ids.has(id))))
-    setFinalIds((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => !ids.has(id))))
-    setPhase('running')
+    setMessages(forget)
+    setFinalIds(forget)
+    setSuperStates({})
+    setRunMessage(null)
+    setRunning(true)
     try {
+      const payload: WithdrawClosePayload = {
+        banker,
+        level,
+        paceLevel,
+        supers: toSuperCredentials(supers),
+        items: items.map((row) => ({
+          id: row.id,
+          master: row.account,
+          superId: row.superId,
+          closedByRun: !!logs[row.id]?.closed
+        }))
+      }
       const result: WithdrawCloseResult = await window.electron.ipcRenderer.invoke(
         WITHDRAW_CLOSE_CHANNEL.start,
-        {
-          paceLevel,
-          items: items.map((row) => ({
-            id: row.id,
-            master: row.account,
-            closedByRun: !!logs[row.id]?.closed
-          }))
-        }
+        payload
       )
       if (result.stopped) {
         setRunMessage({ tone: 'info', text: t('run_stopped') })
@@ -243,20 +231,9 @@ export default function WithdrawClose() {
     } catch (error) {
       setRunMessage({ tone: 'error', text: error instanceof Error ? error.message : String(error) })
     } finally {
+      setRunning(false)
       setStopping(false)
       setHasRun(true)
-    }
-  }
-
-  const loginAndRun = async (items: MasterRow[]) => {
-    setTouched(Object.fromEntries(ACCOUNT_FIELDS.map((field) => [field.key, true])))
-    if (busy || missingFields.length || !items.length) return
-
-    setRunMessage(null)
-    try {
-      if (await login()) await run(items)
-    } finally {
-      setPhase('idle')
     }
   }
 
@@ -264,12 +241,12 @@ export default function WithdrawClose() {
     if (!canStart) return
     setLogs({})
     setExpanded({})
-    loginAndRun(rows)
+    run(rows)
   }
 
   const handleContinue = () => {
     if (!canContinue) return
-    loginAndRun(continueRows)
+    run(continueRows)
   }
 
   const handleStop = async () => {
@@ -279,29 +256,28 @@ export default function WithdrawClose() {
   }
 
   const handleReset = () => {
-    if (busy) return
+    if (running) return
     setStatuses({})
     setMessages({})
     setLogs({})
     setFinalIds({})
     setExpanded({})
+    setSuperStates({})
     setRunMessage(null)
     setHasRun(false)
   }
 
-  const toggleSaveAuth = (checked: boolean) => {
-    setSaveAuth(checked)
-    localStorage.setItem(SAVE_AUTH_KEY, String(checked))
-    if (!checked) clearSavedForms()
-    else if (siteAccount) writeSavedForm(banker, form)
+  const toggleSaveSupers = (checked: boolean) => {
+    setSaveSupers(checked)
+    localStorage.setItem(SAVE_SUPERS_KEY, String(checked))
+    if (!checked) clearSavedSupers()
+    else localStorage.setItem(savedSupersKey(banker), supersText)
   }
 
   const changeBanker = (value: string) => {
-    if (busy) return
+    if (locked) return
     setBanker(value)
-    setForm(readSavedForm(value))
-    setTouched({})
-    setLoginError(null)
+    setSupersText(readSavedSupers(value))
   }
 
   const changePaceLevel = (value: PaceLevel) => {
@@ -311,14 +287,6 @@ export default function WithdrawClose() {
   }
 
   const footerMessage = () => {
-    if (phase === 'login') return <span className="text-slate-500">{t('checking_super')}</span>
-    if (loginError) {
-      return (
-        <span className="break-all text-red-500">
-          {tc('login_failed')}: {loginError.message}
-        </span>
-      )
-    }
     if (runMessage) {
       return (
         <span
@@ -333,10 +301,17 @@ export default function WithdrawClose() {
         </span>
       )
     }
-    if (busy || hasRun) return null
-    if (duplicateCount) {
+    if (running || hasRun) return null
+    if (invalidSupers.length) {
       return (
-        <span className="text-red-500">{t('start_list_error', { count: duplicateCount })}</span>
+        <span className="text-red-500">
+          {t('start_super_error', { count: invalidSupers.length })}
+        </span>
+      )
+    }
+    if (invalidMasters) {
+      return (
+        <span className="text-red-500">{t('start_list_error', { count: invalidMasters })}</span>
       )
     }
     return <span className="text-slate-500">{t('start_hint')}</span>
@@ -344,24 +319,13 @@ export default function WithdrawClose() {
 
   return (
     <div className="flex min-h-full flex-col gap-3">
-      <Card
-        title={t('title')}
-        description={t('title_desc', { banker })}
-        extra={
-          siteAccount && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-px text-[11px] font-medium text-emerald-700 ring-1 ring-inset ring-emerald-200">
-              <CheckIcon className="size-3" />
-              {tc('login_success', { account: siteAccount.toUpperCase() })}
-            </span>
-          )
-        }
-      >
+      <Card title={t('title')} description={t('title_desc', { banker })}>
         <div className="grid grid-cols-1 gap-x-3 gap-y-2 sm:grid-cols-2 xl:grid-cols-4">
           <Field label={tc('banker')}>
             <Select
               value={banker}
               options={WITHDRAW_CLOSE_BANKERS}
-              disabled={busy}
+              disabled={locked}
               onChange={changeBanker}
               renderLabel={(value) => value}
             />
@@ -370,88 +334,75 @@ export default function WithdrawClose() {
             <Select
               value={level}
               options={LEVELS}
-              disabled={busy}
+              disabled={locked}
               onChange={setLevel}
               renderLabel={(value) => tc(`level_${value}`)}
             />
           </Field>
         </div>
 
-        <div className="my-2.5 border-t border-dashed border-border-default" />
-
-        <div className="grid grid-cols-1 items-start gap-x-3 gap-y-2 sm:grid-cols-2 xl:grid-cols-4">
-          {ACCOUNT_FIELDS.map((field) => {
-            const error = fieldError(field)
-            return (
-              <Field key={field.key} label={tc(field.label)} required error={error}>
-                <div className="relative">
-                  <input
-                    value={form[field.key]}
-                    onChange={(e) => updateForm(field.key, e.target.value)}
-                    onBlur={() => setTouched((prev) => ({ ...prev, [field.key]: true }))}
-                    placeholder={tc(field.placeholder)}
-                    disabled={busy}
-                    className={cn(
-                      controlClass,
-                      'pr-9 disabled:bg-slate-50 disabled:text-slate-500',
-                      error && errorClass
-                    )}
-                  />
-                  {form[field.key].trim() && (
-                    <span className="pointer-events-none absolute right-3 top-1/2 flex size-4 -translate-y-1/2 items-center justify-center rounded-full bg-green-color text-white">
-                      <CheckIcon className="size-3" />
-                    </span>
-                  )}
-                </div>
-              </Field>
-            )
-          })}
-          <label className="flex h-8 cursor-pointer items-center gap-2 self-end text-[13px] text-slate-600 xl:mt-5">
-            <Checkbox
-              checked={saveAuth}
-              onCheckedChange={(checked) => toggleSaveAuth(checked === true)}
-            />
-            {tc('save_auth')}
-          </label>
-        </div>
-
         <div className="my-3 border-t border-dashed border-border-default" />
 
         <div className="grid grid-cols-1 gap-x-6 gap-y-4 lg:grid-cols-2">
           <div className="flex min-w-0 flex-col gap-3">
-            <Field label={t('account')} required>
+            <div className="flex min-w-0 flex-col gap-1">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[11px] font-medium text-slate-600">
+                  {t('super_list')}
+                  <span className="ml-0.5 text-red-500">*</span>
+                </span>
+                <label className="flex cursor-pointer items-center gap-2 text-[11px] text-slate-600">
+                  <Checkbox
+                    checked={saveSupers}
+                    onCheckedChange={(checked) => toggleSaveSupers(checked === true)}
+                  />
+                  {t('save_supers')}
+                </label>
+              </div>
               <div className="relative">
                 <textarea
-                  value={accountsText}
-                  onChange={(e) => setAccountsText(e.target.value)}
-                  placeholder={t('account_placeholder')}
+                  value={supersText}
+                  onChange={(e) => editSupers(e.target.value)}
+                  placeholder={t('super_list_placeholder')}
                   disabled={locked}
                   spellCheck={false}
-                  rows={14}
-                  className={cn(
-                    controlClass,
-                    'custom-scrollbar h-auto resize-y py-2 pr-8 font-mono text-xs leading-5 disabled:bg-slate-50 disabled:text-slate-500'
-                  )}
+                  rows={6}
+                  className={cn(controlClass, TEXTAREA_CLASS)}
                 />
-                {accountsText && !locked && (
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    title={t('clear_accounts')}
-                    onClick={() => setAccountsText('')}
-                    className="absolute right-2.5 top-2.5 text-slate-400 transition-colors hover:text-slate-600"
-                  >
-                    <CrossCircledIcon className="size-4" />
-                  </button>
+                {supersText && !locked && (
+                  <ClearButton title={t('clear_supers')} onClick={() => editSupers('')} />
                 )}
               </div>
               <span className="flex justify-between gap-3 text-[11px] text-slate-500">
-                <span>{t('account_hint')}</span>
+                <span>{t('super_list_hint')}</span>
+                <span
+                  className={cn(
+                    'shrink-0 tabular-nums',
+                    supers.length > MAX_WITHDRAW_SUPERS && 'font-semibold text-red-600'
+                  )}
+                >
+                  {supers.length}/{MAX_WITHDRAW_SUPERS}
+                </span>
+              </span>
+            </div>
+
+            <div className="flex min-w-0 flex-col gap-1">
+              <span className="text-[11px] font-medium text-slate-600">
+                {t('master_table_title')}
+              </span>
+              <SuperMasterTable
+                supers={supers}
+                masters={masters}
+                disabled={locked}
+                onChange={(key, value) => setMasters((prev) => ({ ...prev, [key]: value }))}
+              />
+              <span className="flex justify-between gap-3 text-[11px] text-slate-500">
+                <span>{t('master_table_hint')}</span>
                 <span className="shrink-0 tabular-nums">
                   {t('account_count', { count: rows.length })}
                 </span>
               </span>
-            </Field>
+            </div>
 
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-[11px] font-medium text-slate-600">{t('pace_title')}:</span>
@@ -474,12 +425,15 @@ export default function WithdrawClose() {
                 ))}
               </div>
             </div>
-            {rows.length > 0 && !duplicateCount && (
+            {rows.length > 0 && !invalidMasters && (
               <p className="-mt-1 text-[11px] tabular-nums text-slate-600">
                 <Trans
                   t={t}
                   i18nKey="start_summary"
-                  values={{ count: rows.length }}
+                  values={{
+                    count: rows.length,
+                    supers: groups.length
+                  }}
                   components={{ b: <b className="font-semibold text-main-color" /> }}
                 />{' '}
                 ·{' '}
@@ -532,7 +486,8 @@ export default function WithdrawClose() {
 
             <div className="custom-scrollbar h-[22rem] overflow-y-auto pr-1 font-mono text-xs leading-5 lg:h-auto lg:max-h-[60vh] lg:min-h-[22rem]">
               <MasterLogList
-                rows={rows}
+                groups={groups}
+                superStates={superStates}
                 statuses={statuses}
                 messages={messages}
                 logs={logs}
@@ -589,11 +544,6 @@ export default function WithdrawClose() {
               <StopIcon />
               {t(stopping ? 'stopping' : 'stop')}
             </Button>
-          ) : phase === 'login' ? (
-            <Button disabled className="h-8 min-w-36 text-[13px]">
-              <ReloadIcon className="animate-spin" />
-              {t('login_start')}
-            </Button>
           ) : hasRun ? (
             <div className="flex items-center gap-2">
               {canContinue && (
@@ -610,7 +560,7 @@ export default function WithdrawClose() {
           ) : (
             <Button onClick={handleStart} disabled={!canStart} className="h-8 min-w-36 text-[13px]">
               <PlayIcon />
-              {t('login_start')}
+              {t('start')}
             </Button>
           )
         }

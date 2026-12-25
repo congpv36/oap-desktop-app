@@ -57,21 +57,18 @@ const clearRows = async (
   return failed
 }
 
+export const locateThreeInOneMaster = async (site: AgentSession, name: string) => {
+  await openAccountList(site)
+  return findMaster(site, name.trim())
+}
+
 export const processThreeInOneMaster = async (
   site: AgentSession,
   item: WithdrawCloseItem,
+  master: AccountRow,
   reporter: MasterReporter
 ) => {
   const { log, report, skip } = reporter
-  const name = item.master.trim()
-
-  await openAccountList(site)
-  const master = await findMaster(site, name)
-  if (!master) {
-    console.log(`${TAG} Master ${name} not found`)
-    skip('not_found', `Master account ${name} not found`)
-    return
-  }
 
   if (master.closed && !item.closedByRun) {
     console.log(`${TAG} Master ${master.username} is already closed, skipped`)
