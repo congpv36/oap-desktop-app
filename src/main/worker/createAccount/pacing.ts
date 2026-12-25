@@ -23,6 +23,14 @@ export const think = async () => {
   await sleep(pick(active.pacing.think, active.scale))
 }
 
+const KEYSTROKE: PaceRange = [90, 240]
+
+export const typing = async (chars: number) => {
+  if (!active || chars <= 0) return
+  const per = pick(KEYSTROKE, active.scale)
+  await sleep(chars * per + pick(active.pacing.think, active.scale) / 2)
+}
+
 export const pace = async (
   action: PaceAction,
   label: string,

@@ -8,6 +8,7 @@ import { registerAbnormalBetHandlers } from '@/worker/abnormalBet'
 import { registerChangePasswordHandlers } from '@/worker/changePassword'
 import { registerCreateAccountHandlers } from '@/worker/createAccount'
 import { systemLogToFile } from '@/worker/lib/systemLogToFile'
+import { registerSuperCredentialHandlers } from '@/worker/superCredential'
 import { registerWithdrawCloseHandlers } from '@/worker/withdrawClose'
 
 export async function createMainWindow() {
@@ -72,6 +73,7 @@ export async function createMainWindow() {
   registerChangePasswordHandlers()
   registerWithdrawCloseHandlers()
   registerAbnormalBetHandlers()
+  registerSuperCredentialHandlers()
 
   return mainWindow
 }

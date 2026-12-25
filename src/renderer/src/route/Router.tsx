@@ -12,6 +12,7 @@ function Router() {
           <Route path="create-account" element={null} />
           <Route path="withdraw-close" element={null} />
           <Route path="change-member-password" element={null} />
+          <Route path="super-credential" element={null} />
           <Route path="abnormal-bet" element={null} />
         </Route>
 
