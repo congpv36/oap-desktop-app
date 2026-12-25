@@ -327,7 +327,7 @@
     "status_done": "Xong",
     "status_failed": "FAIL",
     "status_stopped": "Đã dừng",
-    "status_done_detail": "{{checked}} vé cancelled · {{count}} Abnormal",
+    "status_done_detail": "{{count}} Abnormal · {{points}} điểm",
     "error_missing_password": "Thiếu mật khẩu",
     "error_missing_security_code": "Thiếu security code",
     "error_duplicate": "Super bị trùng",
@@ -383,6 +383,15 @@
     "export_saved": "Đã lưu {{count}} vé ra file",
     "open_folder": "Mở thư mục",
     "export_failed": "Xuất file thất bại",
-    "save_supers": "Lưu danh sách tài khoản"
+    "save_supers": "Lưu danh sách tài khoản",
+    "summary_title": "Tổng kết theo Super",
+    "summary_desc": "{{supers}} Super gạch {{count}} mã · {{points}} điểm",
+    "summary_empty": "Không có Super nào bị gạch mã",
+    "summary_col_super": "Tài khoản Super",
+    "summary_col_count": "Số vé bị gạch",
+    "summary_col_points": "Tổng điểm bị gạch",
+    "summary_total": "Tổng cộng",
+    "copy_summary": "Sao chép tổng kết",
+    "summary_sheet": "Tổng kết"
   }
 }

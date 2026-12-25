@@ -327,7 +327,7 @@
     "status_done": "完成",
     "status_failed": "失败",
     "status_stopped": "已停止",
-    "status_done_detail": "{{checked}} 张取消注单 · {{count}} 异常",
+    "status_done_detail": "{{count}} 异常 · {{points}} 分",
     "error_missing_password": "缺少密码",
     "error_missing_security_code": "缺少安全码",
     "error_duplicate": "Super 重复",
@@ -383,6 +383,15 @@
     "export_saved": "已保存 {{count}} 张注单到文件",
     "open_folder": "打开文件夹",
     "export_failed": "导出失败",
-    "save_supers": "保存账号列表"
+    "save_supers": "保存账号列表",
+    "summary_title": "按 Super 汇总",
+    "summary_desc": "{{supers}} 个 Super · 取消 {{count}} 单 · {{points}} 分",
+    "summary_empty": "没有被取消注单的 Super",
+    "summary_col_super": "Super 账号",
+    "summary_col_count": "被取消注单数",
+    "summary_col_points": "被取消总分数",
+    "summary_total": "合计",
+    "copy_summary": "复制汇总",
+    "summary_sheet": "汇总"
   }
 }

@@ -327,7 +327,7 @@
     "status_done": "Done",
     "status_failed": "FAIL",
     "status_stopped": "Stopped",
-    "status_done_detail": "{{checked}} cancelled tickets · {{count}} Abnormal",
+    "status_done_detail": "{{count}} Abnormal · {{points}} points",
     "error_missing_password": "Missing password",
     "error_missing_security_code": "Missing security code",
     "error_duplicate": "Duplicate Super",
@@ -383,6 +383,15 @@
     "export_saved": "Saved {{count}} tickets to file",
     "open_folder": "Show in folder",
     "export_failed": "Export failed",
-    "save_supers": "Save list account"
+    "save_supers": "Save list account",
+    "summary_title": "Summary by Super",
+    "summary_desc": "{{supers}} Supers · {{count}} cancelled tickets · {{points}} points",
+    "summary_empty": "No Super has cancelled tickets",
+    "summary_col_super": "Super account",
+    "summary_col_count": "Number of Abnormal Bet tickets",
+    "summary_col_points": "Total Abnormal Bet points",
+    "summary_total": "Total",
+    "copy_summary": "Copy summary",
+    "summary_sheet": "Summary"
   }
 }

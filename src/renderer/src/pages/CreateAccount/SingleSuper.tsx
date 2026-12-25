@@ -61,6 +61,7 @@ import ActionBar from '@renderer/components/ActionBar'
 import { Card, controlClass, errorClass, Field, Select } from '@renderer/components/Panel'
 import { Button } from '@renderer/components/ui/button'
 import { Checkbox } from '@renderer/components/ui/checkbox'
+import { copyTable } from '@renderer/lib/clipboard'
 import { cn } from '@renderer/lib/utils'
 
 interface AccountForm {
@@ -344,12 +345,8 @@ export default function SingleSuper({
     .filter(({ rows }) => rows.length > 0)
 
   const copySuccess = async (tier: Tier, rows: PlannedAccount[]) => {
-    await navigator.clipboard.writeText(
-      rows
-        .map((row) =>
-          [row.loginName, row.password, ...(tier === 'member' ? [] : [row.code])].join('\t')
-        )
-        .join('\n')
+    await copyTable(
+      rows.map((row) => [row.loginName, row.password, ...(tier === 'member' ? [] : [row.code])])
     )
     setCopiedCounts((prev) => ({ ...prev, [tier]: rows.length }))
   }

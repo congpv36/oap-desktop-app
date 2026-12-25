@@ -10,6 +10,7 @@ import {
   filterError,
   isAbnormal,
   MAX_ABNORMAL_SUPERS,
+  summarizeBySuper,
   TICKET_COLUMNS,
   toDayFirst
 } from '@shared/abnormalBet'
@@ -26,7 +27,7 @@ import {
 
 import type { AbnormalBetWorkerRequest, AbnormalBetWorkerResponse } from './types'
 import workerPath from './worker?modulePath'
-import { buildXlsx, type XlsxCell } from './xlsx'
+import { buildXlsx, type XlsxCell, type XlsxSheet } from './xlsx'
 
 let activeWorker: UtilityProcess | null = null
 
@@ -140,7 +141,18 @@ const handleExportFile = async (
       index + 1,
       ...TICKET_COLUMNS.map((column) => toCell(column.key, ticket[column.key]))
     ])
-    await fs.writeFile(filePath, buildXlsx('Abnormal Bet', header, rows))
+    const sheets: XlsxSheet[] = [{ name: 'Abnormal Bet', header, rows }]
+    const labels = input.summaryLabels
+    if (labels) {
+      const summary = summarizeBySuper(tickets)
+      sheets.push({
+        name: labels.sheet,
+        header: ['#', labels.superName, labels.count, labels.points],
+        rows: summary.rows.map((row, index) => [index + 1, row.superName, row.count, row.stake]),
+        footer: ['', labels.total, summary.count, summary.stake]
+      })
+    }
+    await fs.writeFile(filePath, buildXlsx(sheets))
     console.log(`[AbnormalBet] Exported ${tickets.length} tickets to ${filePath}`)
     return { success: true, path: filePath, count: tickets.length }
   } catch (error) {
