@@ -11,7 +11,9 @@ export interface SuperRow extends SuperCredentialItem {
   error?: SuperRowError
 }
 
-const COLUMNS = 4
+const COLUMNS = 3
+
+const LINE_BREAK = /\r?\n/
 
 const splitLine = (line: string) => {
   const cells = line.split('\t').map((cell) => cell.trim())
@@ -20,15 +22,28 @@ const splitLine = (line: string) => {
   return words.length === 1 ? words[0].split('|') : words
 }
 
-export const parseSuperList = (text: string): SuperRow[] => {
+export const trimNewValues = (supersText: string, newValuesText: string) => {
+  const limit = supersText.trimEnd().split(LINE_BREAK).length
+  return supersText.trim() ? newValuesText.split(LINE_BREAK).slice(0, limit).join('\n') : ''
+}
+
+export const splitLegacyList = (text: string) => {
+  const lines = text.split(LINE_BREAK).map((line) => splitLine(line.trim()))
+  return {
+    supers: lines.map((cells) => cells.slice(0, COLUMNS).join('\t')).join('\n'),
+    newValues: lines.map((cells) => cells[COLUMNS] ?? '').join('\n')
+  }
+}
+
+export const parseSuperList = (text: string, newValuesText: string): SuperRow[] => {
+  const newValues = newValuesText.split(LINE_BREAK)
   const seen = new Set<string>()
   let count = 0
 
-  return text.split(/\r?\n/).flatMap((raw, index) => {
-    const [loginName = '', password = '', securityCode = '', newValue = '', ...extra] = splitLine(
-      raw.trim()
-    )
+  return text.split(LINE_BREAK).flatMap((raw, index) => {
+    const [loginName = '', password = '', securityCode = '', ...extra] = splitLine(raw.trim())
     if (!loginName) return []
+    const newValue = (newValues[index] ?? '').trim()
 
     count++
     const key = loginName.toLowerCase()

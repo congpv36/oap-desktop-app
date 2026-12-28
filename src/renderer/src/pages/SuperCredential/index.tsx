@@ -10,7 +10,13 @@ import {
   StopIcon
 } from '@radix-ui/react-icons'
 import { formatClock, useFormatDuration } from '@renderer/pages/CreateAccount/PaceControl'
-import { parseSuperList, type SuperRow, toItems } from '@renderer/pages/SuperCredential/superList'
+import {
+  parseSuperList,
+  splitLegacyList,
+  type SuperRow,
+  toItems,
+  trimNewValues
+} from '@renderer/pages/SuperCredential/superList'
 import { bankerRules } from '@shared/createAccount'
 import {
   DEFAULT_PACE_LEVEL,
@@ -48,13 +54,28 @@ const SAVE_SUPERS_KEY = 'superCredential.saveSupers'
 
 const supersKey = (banker: string) => `superCredential.supers.${banker}`
 
+const newValuesKey = (banker: string) => `superCredential.newValues.${banker}`
+
 const readSaveSupers = () => localStorage.getItem(SAVE_SUPERS_KEY) === 'true'
 
-const readSavedSupers = (banker: string) =>
-  readSaveSupers() ? (localStorage.getItem(supersKey(banker)) ?? '') : ''
+const readSavedLists = (banker: string) => {
+  if (!readSaveSupers()) return { supers: '', newValues: '' }
+  const supers = localStorage.getItem(supersKey(banker)) ?? ''
+  const newValues = localStorage.getItem(newValuesKey(banker))
+  if (newValues === null) return splitLegacyList(supers)
+  return { supers, newValues }
+}
 
-const clearSavedSupers = () =>
-  SUPER_CREDENTIAL_BANKERS.forEach((banker) => localStorage.removeItem(supersKey(banker)))
+const saveLists = (banker: string, supers: string, newValues: string) => {
+  localStorage.setItem(supersKey(banker), supers)
+  localStorage.setItem(newValuesKey(banker), newValues)
+}
+
+const clearSavedLists = () =>
+  SUPER_CREDENTIAL_BANKERS.forEach((banker) => {
+    localStorage.removeItem(supersKey(banker))
+    localStorage.removeItem(newValuesKey(banker))
+  })
 
 const readPaceLevel = (): PaceLevel => {
   const saved = localStorage.getItem(PACE_LEVEL_KEY)
@@ -96,7 +117,8 @@ export default function SuperCredential({
 
   const [banker, setBanker] = useState<SuperCredentialBanker>(SUPER_CREDENTIAL_BANKERS[0])
   const [mode, setMode] = useState<SuperCredentialMode>('password')
-  const [supersText, setSupersText] = useState(() => readSavedSupers(SUPER_CREDENTIAL_BANKERS[0]))
+  const [lists, setLists] = useState(() => readSavedLists(SUPER_CREDENTIAL_BANKERS[0]))
+  const { supers: supersText, newValues: newValuesText } = lists
   const [saveSupers, setSaveSupers] = useState(readSaveSupers)
   const [paceLevel, setPaceLevel] = useState<PaceLevel>(readPaceLevel)
   const [statuses, setStatuses] = useState<Record<string, SuperCredentialStatus>>({})
@@ -141,7 +163,7 @@ export default function SuperCredential({
     return () => window.clearInterval(timer)
   }, [runStartedAt])
 
-  const rows = useMemo(() => parseSuperList(supersText), [supersText])
+  const rows = useMemo(() => parseSuperList(supersText, newValuesText), [supersText, newValuesText])
   const items = useMemo(() => toItems(rows), [rows])
   const valueErrors = useMemo(
     () =>
@@ -211,25 +233,33 @@ export default function SuperCredential({
     setCopied(false)
   }
 
-  const updateSupers = (value: string) => {
-    if (locked) return
-    setSupersText(value)
-    if (saveSupers) localStorage.setItem(supersKey(banker), value)
+  const applyLists = (supers: string, values: string) => {
+    const newValues = trimNewValues(supers, values)
+    setLists({ supers, newValues })
+    if (saveSupers) saveLists(banker, supers, newValues)
     resetResult()
+  }
+
+  const updateSupers = (value: string) => {
+    if (!locked) applyLists(value, newValuesText)
+  }
+
+  const updateNewValues = (value: string) => {
+    if (!locked) applyLists(supersText, value)
   }
 
   const changeBanker = (value: SuperCredentialBanker) => {
     if (locked || value === banker) return
     setBanker(value)
-    setSupersText(readSavedSupers(value))
+    setLists(readSavedLists(value))
     resetResult()
   }
 
   const toggleSaveSupers = (checked: boolean) => {
     setSaveSupers(checked)
     localStorage.setItem(SAVE_SUPERS_KEY, String(checked))
-    if (checked) localStorage.setItem(supersKey(banker), supersText)
-    else clearSavedSupers()
+    if (checked) saveLists(banker, supersText, newValuesText)
+    else clearSavedLists()
   }
 
   const changeMode = (value: SuperCredentialMode) => {
@@ -341,11 +371,12 @@ export default function SuperCredential({
 
   const handleApply = () => {
     if (running) return
-    const next = items.map((item) => currentRow(item).join('\t')).join('\n')
-    setSupersText(next)
-    if (saveSupers) localStorage.setItem(supersKey(banker), next)
+    const next = items.map(currentRow)
     setHasRun(false)
-    resetResult()
+    applyLists(
+      next.map((cells) => cells.slice(0, 3).join('\t')).join('\n'),
+      next.map((cells) => cells[3] ?? '').join('\n')
+    )
   }
 
   const rowStatus = (row: SuperRow) => {
@@ -386,7 +417,7 @@ export default function SuperCredential({
   return (
     <div className="flex min-h-full flex-col gap-3">
       <Card title={t('title')} description={t('title_desc')}>
-        <div className="grid grid-cols-1 gap-x-6 gap-y-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        <div className="grid grid-cols-1 gap-x-6 gap-y-4 lg:grid-cols-2">
           <div className="flex min-w-0 flex-col gap-3">
             <div className="flex items-center gap-2">
               <span className="text-[11px] font-medium text-slate-600">{t('banker')}:</span>
@@ -423,47 +454,78 @@ export default function SuperCredential({
               </div>
             </div>
 
-            <Field label={t('super_list')} required>
-              <div className="relative">
-                <textarea
-                  value={supersText}
-                  onChange={(e) => updateSupers(e.target.value)}
-                  placeholder={t(`super_list_placeholder_${mode}`)}
-                  disabled={locked}
-                  spellCheck={false}
-                  rows={14}
-                  className={cn(
-                    controlClass,
-                    'custom-scrollbar h-auto resize-y whitespace-pre py-2 pr-8 font-mono text-xs leading-5 disabled:bg-slate-50 disabled:text-slate-500'
+            <div className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-3">
+              <Field label={t('super_list')} required>
+                <div className="relative">
+                  <textarea
+                    value={supersText}
+                    onChange={(e) => updateSupers(e.target.value)}
+                    placeholder={t('super_list_placeholder')}
+                    disabled={locked}
+                    spellCheck={false}
+                    rows={14}
+                    className={cn(
+                      controlClass,
+                      'custom-scrollbar h-auto resize-y whitespace-pre py-2 pr-8 font-mono text-xs leading-5 disabled:bg-slate-50 disabled:text-slate-500'
+                    )}
+                  />
+                  {supersText && !locked && (
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      title={t('clear_supers')}
+                      onClick={() => updateSupers('')}
+                      className="absolute right-2.5 top-2.5 text-slate-400 transition-colors hover:text-slate-600"
+                    >
+                      <CrossCircledIcon className="size-4" />
+                    </button>
                   )}
-                />
-                {supersText && !locked && (
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    title={t('clear_supers')}
-                    onClick={() => updateSupers('')}
-                    className="absolute right-2.5 top-2.5 text-slate-400 transition-colors hover:text-slate-600"
-                  >
-                    <CrossCircledIcon className="size-4" />
-                  </button>
-                )}
-              </div>
-              <span className="flex justify-between gap-3 text-[11px] text-slate-500">
-                <span>{t(`super_list_hint_${mode}`, { max: MAX_CREDENTIAL_SUPERS })}</span>
-                <span className="shrink-0 tabular-nums">
-                  {t('super_count', { count: rows.length, max: MAX_CREDENTIAL_SUPERS })}
+                </div>
+                <span className="flex justify-between gap-3 text-[11px] text-slate-500">
+                  <span>{t('super_list_hint', { max: MAX_CREDENTIAL_SUPERS })}</span>
+                  <span className="shrink-0 tabular-nums">
+                    {t('super_count', { count: rows.length, max: MAX_CREDENTIAL_SUPERS })}
+                  </span>
                 </span>
-              </span>
-              <span className="text-[11px] text-slate-500">{t(`rule_${mode}_${banker}`)}</span>
-              <label className="flex w-fit cursor-pointer items-center gap-2 text-[11px] text-slate-600">
-                <Checkbox
-                  checked={saveSupers}
-                  onCheckedChange={(checked) => toggleSaveSupers(checked === true)}
-                />
-                {t('save_supers')}
-              </label>
-            </Field>
+              </Field>
+              <Field label={t(`col_new_${mode}`)} required>
+                <div className="relative">
+                  <textarea
+                    value={newValuesText}
+                    onChange={(e) => updateNewValues(e.target.value)}
+                    disabled={locked || !rows.length}
+                    spellCheck={false}
+                    rows={14}
+                    className={cn(
+                      controlClass,
+                      'custom-scrollbar h-auto resize-y whitespace-pre py-2 pr-8 font-mono text-xs leading-5 disabled:bg-slate-50 disabled:text-slate-500'
+                    )}
+                  />
+                  {newValuesText && !locked && (
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      title={t('clear_supers')}
+                      onClick={() => updateNewValues('')}
+                      className="absolute right-2.5 top-2.5 text-slate-400 transition-colors hover:text-slate-600"
+                    >
+                      <CrossCircledIcon className="size-4" />
+                    </button>
+                  )}
+                </div>
+                <span className="text-right text-[11px] tabular-nums text-slate-500">
+                  {`${rows.filter((row) => row.newValue).length}/${rows.length}`}
+                </span>
+              </Field>
+            </div>
+            <span className="-mt-2 text-[11px] text-slate-500">{t(`rule_${mode}_${banker}`)}</span>
+            <label className="-mt-2 flex w-fit cursor-pointer items-center gap-2 text-[11px] text-slate-600">
+              <Checkbox
+                checked={saveSupers}
+                onCheckedChange={(checked) => toggleSaveSupers(checked === true)}
+              />
+              {t('save_supers')}
+            </label>
 
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-[11px] font-medium text-slate-600">{t('pace_title')}:</span>
