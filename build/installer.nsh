@@ -56,8 +56,8 @@
 
 !macro customInstall
   CreateDirectory "$SMPROGRAMS\${SHORTCUT_NAME}"
-  CreateShortCut "$DESKTOP\${SHORTCUT_NAME}.lnk" "$INSTDIR\${SHORTCUT_NAME}.exe"
-  CreateShortCut "$SMPROGRAMS\${SHORTCUT_NAME}\${SHORTCUT_NAME}.lnk" "$INSTDIR\${SHORTCUT_NAME}.exe"
+  CreateShortCut "$DESKTOP\${SHORTCUT_NAME}.lnk" "$INSTDIR\${APP_NAME}.exe"
+  CreateShortCut "$SMPROGRAMS\${SHORTCUT_NAME}\${SHORTCUT_NAME}.lnk" "$INSTDIR\${APP_NAME}.exe"
 
   ; Xóa thư mục -data
   ReadEnvStr $R3 "USERPROFILE"
@@ -66,9 +66,9 @@
 
 !macro customUnInstall
   ${ifNot} ${isUpdated}
-    Delete "$DESKTOP\${APP_NAME}.lnk"
-    Delete "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk"
-    RMDir "$SMPROGRAMS\${APP_NAME}"
+    Delete "$DESKTOP\${SHORTCUT_NAME}.lnk"
+    Delete "$SMPROGRAMS\${SHORTCUT_NAME}\${SHORTCUT_NAME}.lnk"
+    RMDir "$SMPROGRAMS\${SHORTCUT_NAME}"
     SetShellVarContext current
     RMDir /r "$LOCALAPPDATA\${APP_NAME}-updater"
     ${if} $installMode == "all"
