@@ -20,6 +20,7 @@ import {
   type TierParams,
   TIERS_BY_LEVEL
 } from '@renderer/pages/CreateAccount/accountPlan'
+import { interleaveMembers } from '@renderer/pages/CreateAccount/interleave'
 import PaceControl, {
   formatClock,
   readPaceLevel,
@@ -430,8 +431,9 @@ export default function BatchSuper({
   }
 
   const copySuccess = async (tier: Tier, items: BatchAccountRow[]) => {
+    const ordered = tier === 'member' ? interleaveMembers(items) : items
     await copyTable(
-      items.map((item) => [
+      ordered.map((item) => [
         item.loginName,
         item.password,
         ...(tier === 'member' ? [] : [item.code])

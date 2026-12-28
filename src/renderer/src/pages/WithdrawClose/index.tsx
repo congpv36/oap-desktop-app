@@ -3,10 +3,9 @@ import { Trans, useTranslation } from 'react-i18next'
 import { CrossCircledIcon, PlayIcon, ReloadIcon, StopIcon } from '@radix-ui/react-icons'
 import { useFormatDuration } from '@renderer/pages/CreateAccount/PaceControl'
 import MasterLogList, {
-  buildSuperGroups,
-  type MasterRow
+  type MasterRow,
+  parseMasterRows
 } from '@renderer/pages/WithdrawClose/MasterLogList'
-import SuperMasterTable from '@renderer/pages/WithdrawClose/SuperMasterTable'
 import type { Level } from '@shared/createAccount'
 import {
   DEFAULT_PACE_LEVEL,
@@ -18,6 +17,7 @@ import {
 import {
   ESTIMATE_SHAPE,
   estimateWithdrawClose,
+  expectedSuper,
   type MasterLog,
   MAX_WITHDRAW_SUPERS,
   WITHDRAW_CLOSE_BANKERS,
@@ -103,12 +103,13 @@ export default function WithdrawClose() {
   const [level, setLevel] = useState<Level>('super')
   const [supersText, setSupersText] = useState(() => readSavedSupers(WITHDRAW_CLOSE_BANKERS[0]))
   const [saveSupers, setSaveSupers] = useState(readSaveSupers)
-  const [masters, setMasters] = useState<Record<string, string>>({})
+  const [mastersText, setMastersText] = useState('')
   const [paceLevel, setPaceLevel] = useState<PaceLevel>(readPaceLevel)
   const [superStates, setSuperStates] = useState<Record<string, WithdrawCloseSuperEvent>>({})
   const [statuses, setStatuses] = useState<Record<string, WithdrawCloseStatus>>({})
   const [messages, setMessages] = useState<Record<string, string>>({})
   const [logs, setLogs] = useState<Record<string, MasterLog>>({})
+  const [owners, setOwners] = useState<Record<string, string>>({})
   const [finalIds, setFinalIds] = useState<Record<string, boolean>>({})
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [running, setRunning] = useState(false)
@@ -121,8 +122,17 @@ export default function WithdrawClose() {
   const invalidSupers = supers.filter(
     (row): row is SuperCredentialRow & { error: SuperRowError } => !!row.error
   )
-  const groups = useMemo(() => buildSuperGroups(supers, masters), [supers, masters])
-  const rows = useMemo(() => groups.flatMap((group) => group.rows), [groups])
+  const rows = useMemo(() => parseMasterRows(mastersText), [mastersText])
+  const expected = useMemo(() => {
+    const valid = supers.filter((row) => !row.error)
+    return Object.fromEntries(
+      rows.flatMap((row) => {
+        const match = expectedSuper(row.account, valid)
+        return match ? [[row.id, match.id]] : []
+      })
+    )
+  }, [supers, rows])
+  const unmatched = rows.filter((row) => !expected[row.id]).length
   const invalidMasters = rows.filter((row) => row.error).length
 
   useEffect(() => LEGACY_AUTH_KEYS.forEach((key) => localStorage.removeItem(key)), [])
@@ -131,7 +141,8 @@ export default function WithdrawClose() {
     () =>
       window.electron.ipcRenderer.on(
         WITHDRAW_CLOSE_CHANNEL.status,
-        (_event, { id, status, message, log, retryable }: WithdrawCloseStatusEvent) => {
+        (_event, { id, status, message, log, retryable, superId }: WithdrawCloseStatusEvent) => {
+          if (superId) setOwners((prev) => ({ ...prev, [id]: superId }))
           setStatuses((prev) => ({ ...prev, [id]: status }))
           if (retryable === false) {
             setFinalIds((prev) => ({ ...prev, [id]: true }))
@@ -213,7 +224,7 @@ export default function WithdrawClose() {
         items: items.map((row) => ({
           id: row.id,
           master: row.account,
-          superId: row.superId,
+          superId: owners[row.id],
           closedByRun: !!logs[row.id]?.closed
         }))
       }
@@ -240,6 +251,7 @@ export default function WithdrawClose() {
   const handleStart = () => {
     if (!canStart) return
     setLogs({})
+    setOwners({})
     setExpanded({})
     run(rows)
   }
@@ -260,6 +272,7 @@ export default function WithdrawClose() {
     setStatuses({})
     setMessages({})
     setLogs({})
+    setOwners({})
     setFinalIds({})
     setExpanded({})
     setSuperStates({})
@@ -384,20 +397,39 @@ export default function WithdrawClose() {
                   {supers.length}/{MAX_WITHDRAW_SUPERS}
                 </span>
               </span>
+              {invalidSupers.length > 0 && (
+                <ul className="custom-scrollbar max-h-24 overflow-y-auto text-[11px] text-red-600">
+                  {invalidSupers.map((row) => (
+                    <li key={row.id}>
+                      #{row.line} <span className="font-mono">{row.loginName}</span>:{' '}
+                      {t(`super_error_${row.error}`, { max: MAX_WITHDRAW_SUPERS })}
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
 
             <div className="flex min-w-0 flex-col gap-1">
               <span className="text-[11px] font-medium text-slate-600">
-                {t('master_table_title')}
+                {t('master_list')}
+                <span className="ml-0.5 text-red-500">*</span>
               </span>
-              <SuperMasterTable
-                supers={supers}
-                masters={masters}
-                disabled={locked}
-                onChange={(key, value) => setMasters((prev) => ({ ...prev, [key]: value }))}
-              />
+              <div className="relative">
+                <textarea
+                  value={mastersText}
+                  onChange={(e) => setMastersText(e.target.value)}
+                  placeholder={t('master_list_placeholder')}
+                  disabled={locked}
+                  spellCheck={false}
+                  rows={8}
+                  className={cn(controlClass, TEXTAREA_CLASS)}
+                />
+                {mastersText && !locked && (
+                  <ClearButton title={t('clear_masters')} onClick={() => setMastersText('')} />
+                )}
+              </div>
               <span className="flex justify-between gap-3 text-[11px] text-slate-500">
-                <span>{t('master_table_hint')}</span>
+                <span>{t('master_list_hint')}</span>
                 <span className="shrink-0 tabular-nums">
                   {t('account_count', { count: rows.length })}
                 </span>
@@ -425,14 +457,14 @@ export default function WithdrawClose() {
                 ))}
               </div>
             </div>
-            {rows.length > 0 && !invalidMasters && (
+            {supers.length > 0 && !invalidSupers.length && rows.length > 0 && !invalidMasters && (
               <p className="-mt-1 text-[11px] tabular-nums text-slate-600">
                 <Trans
                   t={t}
                   i18nKey="start_summary"
                   values={{
                     count: rows.length,
-                    supers: groups.length
+                    supers: supers.length
                   }}
                   components={{ b: <b className="font-semibold text-main-color" /> }}
                 />{' '}
@@ -441,11 +473,23 @@ export default function WithdrawClose() {
                   t={t}
                   i18nKey="eta_summary"
                   values={{
-                    time: formatDuration(estimateWithdrawClose(rows.length, paceScale(paceLevel))),
+                    time: formatDuration(
+                      estimateWithdrawClose(
+                        rows.length,
+                        unmatched,
+                        supers.length,
+                        paceScale(paceLevel)
+                      )
+                    ),
                     accounts: 1 + ESTIMATE_SHAPE.agents + ESTIMATE_SHAPE.members
                   }}
                   components={{ b: <b className="font-semibold text-main-color" /> }}
                 />
+                {unmatched > 0 && supers.length > 1 && (
+                  <span className="block text-amber-600">
+                    {t('unmatched_masters', { count: unmatched })}
+                  </span>
+                )}
               </p>
             )}
           </div>
@@ -486,7 +530,10 @@ export default function WithdrawClose() {
 
             <div className="custom-scrollbar h-[22rem] overflow-y-auto pr-1 font-mono text-xs leading-5 lg:h-auto lg:max-h-[60vh] lg:min-h-[22rem]">
               <MasterLogList
-                groups={groups}
+                supers={supers}
+                rows={rows}
+                expected={expected}
+                owners={owners}
                 superStates={superStates}
                 statuses={statuses}
                 messages={messages}

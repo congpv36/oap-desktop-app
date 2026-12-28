@@ -23,6 +23,7 @@ import { loginSuper as loginThreeInOneSuper } from '../createAccount/threeInOne/
 import { isSessionAlive as isViva88Alive } from '../createAccount/viva88/auth'
 import { loginSuper as loginViva88Super } from '../createAccount/viva88/superLogin'
 import { control, errorText, type MasterReporter, StopError, wait } from './control'
+import { createMasterQueue, type MasterQueue } from './masterQueue'
 import { DuplicateMasterError, logout as logoutThreeInOne } from './threeInOne'
 import { locateThreeInOneMaster, processThreeInOneMaster } from './threeInOneFlow'
 import type { ViVaSession } from './viva88'
@@ -36,6 +37,7 @@ type SiteSession = { auth: CreateAccountCredentials; upline: string; checkedAt: 
 )
 
 const ALIVE_CHECK_MS = 120_000
+const LOGOUT_BATCH = 5
 
 let running = false
 
@@ -89,7 +91,7 @@ const validatePayload = (payload: WithdrawClosePayload) => {
   }
   if (!payload.items?.length) return 'No master accounts'
   const superIds = new Set(payload.supers.map((item) => item.id))
-  const orphan = payload.items.find((item) => !superIds.has(item.superId))
+  const orphan = payload.items.find((item) => item.superId && !superIds.has(item.superId))
   if (orphan) return `Master ${orphan.master} has no Super account in the Super list`
   return null
 }
@@ -103,7 +105,27 @@ const credentialsOf = (item: WithdrawCloseSuper): CreateAccountCredentials => ({
   securityCode: item.securityCode.trim()
 })
 
-const processMaster = async (session: SiteSession, item: WithdrawCloseItem, emit: Emit) => {
+const locateMaster = async (session: SiteSession, item: WithdrawCloseItem) => {
+  if (session.banker === '3IN1BET') {
+    const master = await locateThreeInOneMaster(session.site, item.master)
+    return (
+      master &&
+      ((reporter: MasterReporter) => processThreeInOneMaster(session.site, item, master, reporter))
+    )
+  }
+  const master = await locateViva88Master(session.site, item.master)
+  return (
+    master &&
+    ((reporter: MasterReporter) =>
+      processViva88Master(session.site, session.upline, item, master, reporter))
+  )
+}
+
+const processMaster = async (
+  item: WithdrawCloseItem,
+  process: (reporter: MasterReporter) => Promise<void>,
+  emit: Emit
+) => {
   const log: MasterLog = { closed: false, accounts: [] }
   const reporter: MasterReporter = {
     log,
@@ -113,20 +135,20 @@ const processMaster = async (session: SiteSession, item: WithdrawCloseItem, emit
 
   reporter.report('processing')
   try {
-    if (session.banker === '3IN1BET') {
-      const master = await locateThreeInOneMaster(session.site, item.master)
-      if (master) await processThreeInOneMaster(session.site, item, master, reporter)
-      else reporter.skip('not_found')
-      return
-    }
-    const master = await locateViva88Master(session.site, item.master)
-    if (master) await processViva88Master(session.site, session.upline, item, master, reporter)
-    else reporter.skip('not_found')
+    await process(reporter)
   } catch (error) {
     if (error instanceof StopError) reporter.report('stopped')
     else if (error instanceof DuplicateMasterError) {
       emit({ id: item.id, status: 'failed', message: error.message, retryable: false })
     } else reporter.report('failed', errorText(error))
+  }
+}
+
+const reportUnresolved = (queue: MasterQueue, emit: Emit) => {
+  for (const { id, message, retryable } of queue.remaining()) {
+    if (control.stopRequested) emit({ id, status: 'stopped' })
+    else if (message) emit({ id, status: 'failed', message, retryable })
+    else emit({ id, status: 'not_found' })
   }
 }
 
@@ -140,56 +162,109 @@ const logoutSession = async (session: SiteSession) => {
   }
 }
 
-const processSuper = async (
+const logoutAll = async (sessions: SiteSession[]) => {
+  for (let index = 0; index < sessions.length; index += LOGOUT_BATCH) {
+    await Promise.all(sessions.slice(index, index + LOGOUT_BATCH).map(logoutSession))
+  }
+}
+
+const refreshSession = async (session: SiteSession) => {
+  if (Date.now() - session.checkedAt < ALIVE_CHECK_MS) return session
+  if (await isAlive(session)) {
+    session.checkedAt = Date.now()
+    return session
+  }
+  console.log(
+    `[WithdrawClose] ${session.banker} super ${session.auth.loginName} expired, logging in again`
+  )
+  return openSession(session.banker, session.auth)
+}
+
+const processQueue = async (
   banker: Banker,
-  superItem: WithdrawCloseSuper,
-  items: WithdrawCloseItem[],
+  queue: MasterQueue,
+  sessions: Map<string, SiteSession>,
   emit: Emit,
   emitSuper: EmitSuper
 ) => {
-  const auth = credentialsOf(superItem)
-  emitSuper({ id: superItem.id, state: 'logging_in' })
-  let session: SiteSession
-  try {
-    session = await openSession(banker, auth)
-  } catch (error) {
+  const failSuper = ({ id, loginName }: WithdrawCloseSuper, error: unknown) => {
     const message = errorText(error)
-    console.log(`[WithdrawClose] ${banker} super ${auth.loginName} login failed:`, message)
-    emitSuper({ id: superItem.id, state: 'failed', message })
-    items.forEach((item) =>
-      emit({ id: item.id, status: 'failed', message: `Super login failed: ${message}` })
-    )
-    return
+    console.log(`[WithdrawClose] ${banker} super ${loginName} login failed:`, message)
+    queue.failed(id, message)
+    emitSuper({ id, state: 'failed', message })
   }
-  console.log(`[WithdrawClose] ${banker} super ${session.upline} logged in`)
-  emitSuper({ id: superItem.id, state: 'ready', accountName: session.upline })
 
-  const ensureAlive = async () => {
-    if (Date.now() - session.checkedAt < ALIVE_CHECK_MS) return session
-    if (await isAlive(session)) {
-      session.checkedAt = Date.now()
-      return session
+  const login = async (superItem: WithdrawCloseSuper) => {
+    emitSuper({ id: superItem.id, state: 'logging_in' })
+    try {
+      const session = await openSession(banker, credentialsOf(superItem))
+      sessions.set(superItem.id, session)
+      queue.opened(superItem.id, session.upline)
+      console.log(`[WithdrawClose] ${banker} super ${session.upline} logged in`)
+      emitSuper({ id: superItem.id, state: 'ready', accountName: session.upline })
+    } catch (error) {
+      failSuper(superItem, error)
     }
-    console.log(`[WithdrawClose] ${banker} super ${auth.loginName} expired, logging in again`)
-    session = await openSession(banker, auth)
-    return session
   }
 
-  try {
+  const visitSuper = async (
+    superItem: WithdrawCloseSuper,
+    current: SiteSession,
+    items: WithdrawCloseItem[]
+  ) => {
+    let session = current
+    let processedLast = false
     for (const [index, item] of items.entries()) {
-      if (index > 0) await wait(WITHDRAW_CLOSE_GAP.master)
-      if (control.stopRequested) {
-        emit({ id: item.id, status: 'stopped' })
+      if (index > 0) {
+        await wait(processedLast ? WITHDRAW_CLOSE_GAP.master : WITHDRAW_CLOSE_GAP.read)
+      }
+      if (control.stopRequested) return
+      processedLast = false
+
+      try {
+        session = await refreshSession(session)
+        sessions.set(superItem.id, session)
+      } catch (error) {
+        failSuper(superItem, error)
+        return
+      }
+
+      emit({ id: item.id, status: 'processing' })
+      let process: Awaited<ReturnType<typeof locateMaster>> = null
+      try {
+        process = await locateMaster(session, item)
+        if (!process) queue.missed(item, superItem.id)
+      } catch (error) {
+        queue.lookupFailed(item, superItem, error)
+      }
+      if (!process) {
+        emit({ id: item.id, status: 'pending' })
         continue
       }
-      try {
-        await processMaster(await ensureAlive(), item, emit)
-      } catch (error) {
-        emit({ id: item.id, status: 'failed', message: errorText(error) })
-      }
+
+      queue.found(item)
+      emit({ id: item.id, status: 'processing', superId: superItem.id })
+      await processMaster(item, process, emit)
+      processedLast = true
     }
-  } finally {
-    await logoutSession(session)
+  }
+
+  let started = false
+  let justLoggedIn: string | null = null
+  for (let visit = queue.next(); visit; visit = queue.next()) {
+    const { superItem, items } = visit
+    if (started && justLoggedIn !== superItem.id) await wait(WITHDRAW_CLOSE_GAP.master)
+    if (control.stopRequested) return
+    started = true
+    justLoggedIn = null
+
+    const session = sessions.get(superItem.id)
+    if (session) await visitSuper(superItem, session, items)
+    else {
+      await login(superItem)
+      justLoggedIn = superItem.id
+    }
+    if (control.stopRequested) return
   }
 }
 
@@ -212,27 +287,18 @@ const handleStart = async (
     if (!sender.isDestroyed()) sender.send(WITHDRAW_CLOSE_CHANNEL.superStatus, status)
   }
 
-  const groups = payload.supers
-    .map((superItem) => ({
-      superItem,
-      items: payload.items.filter((item) => item.superId === superItem.id)
-    }))
-    .filter((group) => group.items.length > 0)
+  const queue = createMasterQueue(payload.supers, payload.items)
+  const sessions = new Map<string, SiteSession>()
 
   running = true
   control.stopRequested = false
   control.scale = paceScale(payload.paceLevel)
   try {
-    for (const [index, { superItem, items }] of groups.entries()) {
-      if (index > 0) await wait(WITHDRAW_CLOSE_GAP.master)
-      if (control.stopRequested) {
-        items.forEach((item) => emit({ id: item.id, status: 'stopped' }))
-        continue
-      }
-      await processSuper(payload.banker as Banker, superItem, items, emit, emitSuper)
-    }
+    await processQueue(payload.banker as Banker, queue, sessions, emit, emitSuper)
+    reportUnresolved(queue, emit)
     return { success: true, stopped: control.stopRequested }
   } finally {
+    await logoutAll([...sessions.values()])
     running = false
     control.stopRequested = false
   }

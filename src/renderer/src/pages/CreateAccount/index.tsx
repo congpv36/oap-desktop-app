@@ -7,11 +7,11 @@ import { cn } from '@renderer/lib/utils'
 
 type Mode = 'single' | 'batch'
 
-const MODES: Mode[] = ['single', 'batch']
+const MODES: Mode[] = ['batch', 'single']
 
 export default function CreateAccount() {
   const { t } = useTranslation('layout', { keyPrefix: 'create_account_page' })
-  const [mode, setMode] = useState<Mode>('single')
+  const [mode, setMode] = useState<Mode>('batch')
   const [busy, setBusy] = useState<Record<Mode, boolean>>({ single: false, batch: false })
 
   const onSingleRunning = useCallback(
