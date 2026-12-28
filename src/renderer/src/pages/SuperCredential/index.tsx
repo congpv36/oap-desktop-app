@@ -9,8 +9,8 @@ import {
   ReloadIcon,
   StopIcon
 } from '@radix-ui/react-icons'
-import { parseSuperList, type SuperRow } from '@renderer/pages/AbnormalBet/superList'
 import { formatClock, useFormatDuration } from '@renderer/pages/CreateAccount/PaceControl'
+import { parseSuperList, type SuperRow, toItems } from '@renderer/pages/SuperCredential/superList'
 import { bankerRules } from '@shared/createAccount'
 import {
   DEFAULT_PACE_LEVEL,
@@ -40,6 +40,7 @@ import { Card, controlClass, Field, Select } from '@renderer/components/Panel'
 import RunProgress from '@renderer/components/RunProgress'
 import { Button } from '@renderer/components/ui/button'
 import { Checkbox } from '@renderer/components/ui/checkbox'
+import { copyTable } from '@renderer/lib/clipboard'
 import { cn } from '@renderer/lib/utils'
 
 const PACE_LEVEL_KEY = 'superCredential.paceLevel'
@@ -80,10 +81,6 @@ const PROGRESS_SEGMENTS: {
 
 const INVALID_LOGIN = /invalid username or password/i
 
-const rowKey = (row: SuperRow) => row.loginName.toLowerCase()
-
-type NewValues = Record<SuperCredentialMode, Record<string, string>>
-
 interface RunMessage {
   tone: 'error' | 'info' | 'success'
   text: string
@@ -101,8 +98,6 @@ export default function SuperCredential({
   const [mode, setMode] = useState<SuperCredentialMode>('password')
   const [supersText, setSupersText] = useState(() => readSavedSupers(SUPER_CREDENTIAL_BANKERS[0]))
   const [saveSupers, setSaveSupers] = useState(readSaveSupers)
-  const [newValues, setNewValues] = useState<NewValues>({ password: {}, code: {} })
-  const [fillValue, setFillValue] = useState('')
   const [paceLevel, setPaceLevel] = useState<PaceLevel>(readPaceLevel)
   const [statuses, setStatuses] = useState<Record<string, SuperCredentialStatus>>({})
   const [messages, setMessages] = useState<Record<string, string>>({})
@@ -147,20 +142,7 @@ export default function SuperCredential({
   }, [runStartedAt])
 
   const rows = useMemo(() => parseSuperList(supersText), [supersText])
-  const values = newValues[mode]
-  const items = useMemo(
-    () =>
-      rows.map(
-        (row): SuperCredentialItem => ({
-          id: row.id,
-          loginName: row.loginName,
-          password: row.password,
-          securityCode: row.securityCode,
-          newValue: (values[rowKey(row)] ?? '').trim()
-        })
-      ),
-    [rows, values]
-  )
+  const items = useMemo(() => toItems(rows), [rows])
   const valueErrors = useMemo(
     () =>
       Object.fromEntries(
@@ -240,8 +222,6 @@ export default function SuperCredential({
     if (locked || value === banker) return
     setBanker(value)
     setSupersText(readSavedSupers(value))
-    setNewValues({ password: {}, code: {} })
-    setFillValue('')
     resetResult()
   }
 
@@ -255,30 +235,6 @@ export default function SuperCredential({
   const changeMode = (value: SuperCredentialMode) => {
     if (locked) return
     setMode(value)
-    setFillValue('')
-    resetResult()
-  }
-
-  const setNewValue = (row: SuperRow, value: string) => {
-    if (locked) return
-    setNewValues((prev) => ({ ...prev, [mode]: { ...prev[mode], [rowKey(row)]: value } }))
-    resetResult()
-  }
-
-  const fillEmpty = (overwrite: boolean) => {
-    const value = fillValue.trim()
-    if (locked || !value) return
-    setNewValues((prev) => ({
-      ...prev,
-      [mode]: {
-        ...prev[mode],
-        ...Object.fromEntries(
-          rows
-            .filter((row) => overwrite || !(prev[mode][rowKey(row)] ?? '').trim())
-            .map((row) => [rowKey(row), value])
-        )
-      }
-    }))
     resetResult()
   }
 
@@ -366,37 +322,28 @@ export default function SuperCredential({
     resetResult()
   }
 
-  const currentLines = (onlyChanged = false) =>
-    items
-      .filter((item) => !onlyChanged || statuses[item.id] === 'changed')
-      .map((item) => {
-        const changed = statuses[item.id] === 'changed'
-        const password = changed && mode === 'password' ? item.newValue : item.password
-        const code = changed && mode === 'code' ? item.newValue : item.securityCode
-        return `${item.loginName}\t${password}\t${code}`
-      })
+  const currentRow = (item: SuperCredentialItem) => {
+    const changed = statuses[item.id] === 'changed'
+    return [
+      item.loginName,
+      changed && mode === 'password' ? item.newValue : item.password,
+      changed && mode === 'code' ? item.newValue : item.securityCode,
+      ...(changed ? [] : [item.newValue])
+    ]
+  }
 
   const handleCopy = async () => {
-    const lines = currentLines(true)
-    if (!lines.length) return
-    await navigator.clipboard.writeText(lines.join('\n'))
+    const changed = items.filter((item) => statuses[item.id] === 'changed')
+    if (!changed.length) return
+    await copyTable(changed.map(currentRow))
     setCopied(true)
   }
 
   const handleApply = () => {
     if (running) return
-    const changedKeys = new Set(
-      rows.filter((row) => statuses[row.id] === 'changed').map((row) => rowKey(row))
-    )
-    const next = currentLines().join('\n')
+    const next = items.map((item) => currentRow(item).join('\t')).join('\n')
     setSupersText(next)
     if (saveSupers) localStorage.setItem(supersKey(banker), next)
-    setNewValues((prev) => ({
-      ...prev,
-      [mode]: Object.fromEntries(
-        Object.entries(prev[mode]).filter(([key]) => !changedKeys.has(key))
-      )
-    }))
     setHasRun(false)
     resetResult()
   }
@@ -481,7 +428,7 @@ export default function SuperCredential({
                 <textarea
                   value={supersText}
                   onChange={(e) => updateSupers(e.target.value)}
-                  placeholder={t('super_list_placeholder')}
+                  placeholder={t(`super_list_placeholder_${mode}`)}
                   disabled={locked}
                   spellCheck={false}
                   rows={14}
@@ -503,11 +450,12 @@ export default function SuperCredential({
                 )}
               </div>
               <span className="flex justify-between gap-3 text-[11px] text-slate-500">
-                <span>{t('super_list_hint', { max: MAX_CREDENTIAL_SUPERS })}</span>
+                <span>{t(`super_list_hint_${mode}`, { max: MAX_CREDENTIAL_SUPERS })}</span>
                 <span className="shrink-0 tabular-nums">
                   {t('super_count', { count: rows.length, max: MAX_CREDENTIAL_SUPERS })}
                 </span>
               </span>
+              <span className="text-[11px] text-slate-500">{t(`rule_${mode}_${banker}`)}</span>
               <label className="flex w-fit cursor-pointer items-center gap-2 text-[11px] text-slate-600">
                 <Checkbox
                   checked={saveSupers}
@@ -515,41 +463,6 @@ export default function SuperCredential({
                 />
                 {t('save_supers')}
               </label>
-            </Field>
-
-            <Field label={t(`fill_${mode}`)}>
-              <div className="flex gap-2">
-                <input
-                  value={fillValue}
-                  onChange={(e) => setFillValue(e.target.value)}
-                  placeholder={t(`new_${mode}_placeholder`)}
-                  disabled={locked || !rows.length}
-                  spellCheck={false}
-                  inputMode={isCode ? 'numeric' : undefined}
-                  maxLength={isCode ? 6 : 16}
-                  className={cn(
-                    controlClass,
-                    'font-mono disabled:bg-slate-50 disabled:text-slate-500'
-                  )}
-                />
-                <Button
-                  variant="outline"
-                  disabled={locked || !rows.length || !fillValue.trim()}
-                  onClick={() => fillEmpty(false)}
-                  className="h-8 shrink-0 px-3 text-[12px]"
-                >
-                  {t('fill_empty')}
-                </Button>
-                <Button
-                  variant="outline"
-                  disabled={locked || !rows.length || !fillValue.trim()}
-                  onClick={() => fillEmpty(true)}
-                  className="h-8 shrink-0 px-3 text-[12px]"
-                >
-                  {t('fill_all')}
-                </Button>
-              </div>
-              <span className="text-[11px] text-slate-500">{t(`rule_${mode}_${banker}`)}</span>
             </Field>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -636,7 +549,7 @@ export default function SuperCredential({
                       <th className="w-8 px-1 py-1.5 text-right">#</th>
                       <th className="px-2 py-1.5">{t('col_super')}</th>
                       <th className="px-2 py-1.5">{t(`col_current_${mode}`)}</th>
-                      <th className="w-44 px-2 py-1.5">{t(`col_new_${mode}`)}</th>
+                      <th className="px-2 py-1.5">{t(`col_new_${mode}`)}</th>
                       <th className="px-2 py-1.5">{t('col_status')}</th>
                     </tr>
                   </thead>
@@ -663,21 +576,13 @@ export default function SuperCredential({
                           <td className="px-2 py-1 font-mono text-slate-600">
                             {(isCode ? row.securityCode : row.password) || '—'}
                           </td>
-                          <td className="px-2 py-1">
-                            <input
-                              value={values[rowKey(row)] ?? ''}
-                              onChange={(e) => setNewValue(row, e.target.value)}
-                              placeholder={t(`new_${mode}_placeholder`)}
-                              disabled={locked || !!row.error}
-                              spellCheck={false}
-                              inputMode={isCode ? 'numeric' : undefined}
-                              maxLength={isCode ? 6 : 16}
-                              className={cn(
-                                controlClass,
-                                'h-7 font-mono text-xs disabled:bg-slate-50 disabled:text-slate-500',
-                                invalid && (values[rowKey(row)] ?? '') && 'border-red-400'
-                              )}
-                            />
+                          <td
+                            className={cn(
+                              'break-all px-2 py-1 font-mono',
+                              invalid ? 'text-red-600' : 'font-semibold text-text-default'
+                            )}
+                          >
+                            {row.newValue || '—'}
                           </td>
                           <td className="px-2 py-1">
                             <span className={status.className}>{status.text}</span>
