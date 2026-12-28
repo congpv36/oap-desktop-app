@@ -29,32 +29,21 @@ export type MasterRowError = 'duplicate'
 export interface MasterRow {
   id: string
   account: string
-  superId: string
   error?: MasterRowError
 }
 
-export const parseMasterNames = (text: string) => text.split(/[\s,;|]+/).filter(Boolean)
-
-export const buildSuperGroups = (
-  supers: SuperCredentialRow[],
-  masters: Record<string, string>
-): SuperGroup[] => {
+export const parseMasterRows = (text: string): MasterRow[] => {
   const seen = new Set<string>()
-  return supers
-    .filter((superRow) => !superRow.error)
-    .map((superRow) => ({
-      superRow,
-      rows: parseMasterNames(masters[superKey(superRow)] ?? '').map((account, index) => {
-        const key = account.toLowerCase()
-        const error: MasterRowError | undefined = seen.has(key) ? 'duplicate' : undefined
-        seen.add(key)
-        return { id: `${superRow.id}:${index}:${key}`, account, superId: superRow.id, error }
-      })
-    }))
-    .filter((group) => group.rows.length > 0)
+  return text
+    .split(/[\s,;|]+/)
+    .filter(Boolean)
+    .map((account, index) => {
+      const key = account.toLowerCase()
+      const error: MasterRowError | undefined = seen.has(key) ? 'duplicate' : undefined
+      seen.add(key)
+      return { id: `${index}:${key}`, account, error }
+    })
 }
-
-export const superKey = (superRow: SuperCredentialRow) => superRow.loginName.toLowerCase()
 
 const ROLE_STYLES: Record<DownlineRole, string> = {
   master: 'bg-violet-50 text-violet-700 ring-violet-200',
@@ -115,27 +104,17 @@ const DownlineLine = ({ entry }: { entry: DownlineLog }) => {
   )
 }
 
-export interface SuperGroup {
-  superRow: SuperCredentialRow
-  rows: MasterRow[]
-}
-
-const SUPER_STATE_STYLES: Record<SuperLoginState | 'pending', string> = {
-  pending: 'text-slate-500',
+const SUPER_STATE_STYLES: Record<SuperLoginState, string> = {
   logging_in: 'text-amber-600',
   ready: 'text-emerald-600',
   failed: 'text-red-600'
 }
 
-const FINAL_STATUSES = new Set<WithdrawCloseStatus>([
-  'success',
-  'failed',
-  'not_found',
-  'already_closed'
-])
-
 export default function MasterLogList({
-  groups,
+  supers,
+  rows,
+  expected,
+  owners,
   superStates,
   statuses,
   messages,
@@ -143,7 +122,10 @@ export default function MasterLogList({
   expanded,
   onToggle
 }: {
-  groups: SuperGroup[]
+  supers: SuperCredentialRow[]
+  rows: MasterRow[]
+  expected: Record<string, string>
+  owners: Record<string, string>
   superStates: Record<string, WithdrawCloseSuperEvent>
   statuses: Record<string, WithdrawCloseStatus>
   messages: Record<string, string>
@@ -171,12 +153,17 @@ export default function MasterLogList({
       .join(' · ')
   }
 
-  if (!groups.length) {
+  if (!rows.length) {
     return <p className="pt-2 font-sans text-[11px] text-slate-400">{t('log_empty')}</p>
   }
 
-  const total = groups.reduce((sum, group) => sum + group.rows.length, 0)
-  let budget = MAX_LOG_ROWS
+  const superNames = new Map(supers.map((superRow) => [superRow.id, superRow.loginName]))
+  const activeSupers = supers.filter((superRow) => superStates[superRow.id])
+  const foundCounts = rows.reduce<Record<string, number>>((result, row) => {
+    const owner = owners[row.id]
+    if (owner) result[owner] = (result[owner] ?? 0) + 1
+    return result
+  }, {})
 
   const renderRow = (row: MasterRow) => {
     const status = statusText(row)
@@ -186,6 +173,8 @@ export default function MasterLogList({
     const logSummary = log ? summary(log) : ''
     const message = messages[row.id]
     const open = !!expanded[row.id]
+    const owner = superNames.get(owners[row.id])
+    const superName = owner ?? superNames.get(expected[row.id])
     return (
       <li
         key={row.id}
@@ -205,6 +194,19 @@ export default function MasterLogList({
             )}
           />
           <span className="text-text-default">{row.account}</span>
+          {superName && (
+            <span
+              title={t(owner ? 'super_found' : 'super_expected')}
+              className={cn(
+                'rounded px-1 text-[11px]',
+                owner
+                  ? 'bg-slate-100 text-slate-600'
+                  : 'text-slate-400 ring-1 ring-inset ring-slate-200'
+              )}
+            >
+              {superName}
+            </span>
+          )}
           <span className="text-slate-400"> - </span>
           <span className={status.className}>{status.text}</span>
           {logSummary && (
@@ -227,17 +229,15 @@ export default function MasterLogList({
 
   return (
     <>
-      <ul className="flex flex-col gap-1">
-        {groups.map(({ superRow, rows }) => {
-          if (budget <= 0) return null
-          const visible = rows.slice(0, budget)
-          budget -= visible.length
-          const superState = superStates[superRow.id]
-          const state = superState?.state ?? 'pending'
-          const done = rows.filter((row) => FINAL_STATUSES.has(statuses[row.id])).length
-          return (
-            <li key={superRow.id}>
-              <div className="flex flex-wrap items-center gap-x-1.5 rounded bg-slate-100 px-1.5 py-0.5">
+      {activeSupers.length > 0 && (
+        <ul className="mb-1 flex flex-col gap-1">
+          {activeSupers.map((superRow) => {
+            const { state, message } = superStates[superRow.id]
+            return (
+              <li
+                key={superRow.id}
+                className="flex flex-wrap items-center gap-x-1.5 rounded bg-slate-100 px-1.5 py-0.5"
+              >
                 <span className="font-semibold text-text-default">{superRow.loginName}</span>
                 <span className="text-slate-400">-</span>
                 <span
@@ -245,23 +245,23 @@ export default function MasterLogList({
                 >
                   {t(`super_state_${state}`)}
                 </span>
-                {state === 'failed' && superState?.message && (
+                {state === 'failed' && message && (
                   <span className="break-words font-sans text-[11px] text-red-500">
-                    ({superState.message})
+                    ({message})
                   </span>
                 )}
                 <span className="ml-auto font-sans text-[11px] tabular-nums text-slate-500">
-                  {t('super_group_count', { done, total: rows.length })}
+                  {t('super_found_count', { count: foundCounts[superRow.id] ?? 0 })}
                 </span>
-              </div>
-              <ul className="ml-2">{visible.map(renderRow)}</ul>
-            </li>
-          )
-        })}
-      </ul>
-      {total > MAX_LOG_ROWS && (
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      <ul>{rows.slice(0, MAX_LOG_ROWS).map(renderRow)}</ul>
+      {rows.length > MAX_LOG_ROWS && (
         <p className="pt-1 font-sans text-[11px] text-slate-500">
-          {t('more_rows', { count: total - MAX_LOG_ROWS })}
+          {t('more_rows', { count: rows.length - MAX_LOG_ROWS })}
         </p>
       )}
     </>

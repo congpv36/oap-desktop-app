@@ -19,6 +19,26 @@ export interface WithdrawCloseSuper {
   securityCode: string
 }
 
+export const superPrefix = (loginName: string) =>
+  loginName
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]*sub\d*$/, '')
+
+export const prefixScore = (master: string, prefix: string) => {
+  const name = master.trim().toLowerCase()
+  return prefix && name.length > prefix.length && name.startsWith(prefix) ? prefix.length : 0
+}
+
+export const expectedSuper = <T extends { loginName: string }>(master: string, supers: T[]) =>
+  supers.reduce<{ superItem: T | null; score: number }>(
+    (best, superItem) => {
+      const score = prefixScore(master, superPrefix(superItem.loginName))
+      return score > best.score ? { superItem, score } : best
+    },
+    { superItem: null, score: 0 }
+  ).superItem
+
 export type SuperLoginState = 'logging_in' | 'ready' | 'failed'
 
 export interface WithdrawCloseSuperEvent {
@@ -58,7 +78,7 @@ export interface MasterLog {
 export interface WithdrawCloseItem {
   id: string
   master: string
-  superId: string
+  superId?: string
   closedByRun?: boolean
 }
 
@@ -76,6 +96,7 @@ export interface WithdrawCloseStatusEvent {
   message?: string
   log?: MasterLog
   retryable?: boolean
+  superId?: string
 }
 
 export interface WithdrawCloseResult {
@@ -96,8 +117,14 @@ export const ESTIMATE_SHAPE = { agents: 3, members: 6 }
 
 const average = ([low, high]: PaceRange) => (low + high) / 2
 
-export const estimateWithdrawClose = (masters: number, scale: number) => {
+export const estimateWithdrawClose = (
+  masters: number,
+  unmatched: number,
+  supers: number,
+  scale: number
+) => {
   if (!masters) return 0
+  const missedLookups = (unmatched * Math.max(supers - 1, 0)) / 2
   const { agents, members } = ESTIMATE_SHAPE
   const accounts = 1 + agents + members
   const perMaster =
@@ -108,6 +135,8 @@ export const estimateWithdrawClose = (masters: number, scale: number) => {
     average(WITHDRAW_CLOSE_GAP.read) * scale * agents +
     (REQUEST_TIME.withdraw + average(WITHDRAW_CLOSE_GAP.action) * scale) * accounts
   return Math.round(
-    perMaster * masters + average(WITHDRAW_CLOSE_GAP.master) * scale * (masters - 1)
+    perMaster * masters +
+      average(WITHDRAW_CLOSE_GAP.master) * scale * (masters - 1) +
+      (REQUEST_TIME.find + average(WITHDRAW_CLOSE_GAP.read) * scale) * missedLookups
   )
 }
