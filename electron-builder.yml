@@ -45,6 +45,7 @@ linux:
   category: Utility
 appImage:
   artifactName: ${productName}-${version}.${ext}
+afterAllArtifactBuild: build/copy-installer.cjs
 npmRebuild: true
 asarUnpack:
   - '**/*.node'
