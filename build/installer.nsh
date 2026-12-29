@@ -20,6 +20,20 @@
   ClearErrors
 !macroend
 
+!macro customInit
+  ReadRegStr $R0 HKLM "${UNINSTALL_REGISTRY_KEY}" UninstallString
+  ${if} $R0 == ""
+  ${andIfNot} ${isForAllUsers}
+    StrCpy $hasPerMachineInstallation "0"
+  ${endIf}
+  ClearErrors
+!macroend
+
+!macro RemoveStartMenuFolder
+  Delete "$SMPROGRAMS\${SHORTCUT_NAME}\${SHORTCUT_NAME}.lnk"
+  RMDir "$SMPROGRAMS\${SHORTCUT_NAME}"
+!macroend
+
 !macro StopLegacyCleanup
   ${if} ${FileExists} "$TEMP\del_${APP_NAME}.bat"
     Delete "$TEMP\del_${APP_NAME}.bat"
@@ -55,9 +69,21 @@
 !macroend
 
 !macro customInstall
-  CreateDirectory "$SMPROGRAMS\${SHORTCUT_NAME}"
-  CreateShortCut "$DESKTOP\${SHORTCUT_NAME}.lnk" "$INSTDIR\${APP_NAME}.exe"
-  CreateShortCut "$SMPROGRAMS\${SHORTCUT_NAME}\${SHORTCUT_NAME}.lnk" "$INSTDIR\${APP_NAME}.exe"
+  CreateShortCut "$newDesktopLink" "$appExe" "" "$appExe" 0
+  WinShell::SetLnkAUMI "$newDesktopLink" "${APP_ID}"
+  CreateShortCut "$newStartMenuLink" "$appExe" "" "$appExe" 0
+  WinShell::SetLnkAUMI "$newStartMenuLink" "${APP_ID}"
+  !insertmacro RemoveStartMenuFolder
+
+  ${if} $installMode == "all"
+    SetShellVarContext current
+    Delete "$DESKTOP\${SHORTCUT_NAME}.lnk"
+    Delete "$SMPROGRAMS\${SHORTCUT_NAME}.lnk"
+    !insertmacro RemoveStartMenuFolder
+    SetShellVarContext all
+  ${endIf}
+  ClearErrors
+  System::Call 'Shell32::SHChangeNotify(i 0x8000000, i 0, i 0, i 0)'
 
   ; Xóa thư mục -data
   ReadEnvStr $R3 "USERPROFILE"
@@ -67,8 +93,7 @@
 !macro customUnInstall
   ${ifNot} ${isUpdated}
     Delete "$DESKTOP\${SHORTCUT_NAME}.lnk"
-    Delete "$SMPROGRAMS\${SHORTCUT_NAME}\${SHORTCUT_NAME}.lnk"
-    RMDir "$SMPROGRAMS\${SHORTCUT_NAME}"
+    !insertmacro RemoveStartMenuFolder
     SetShellVarContext current
     RMDir /r "$LOCALAPPDATA\${APP_NAME}-updater"
     ${if} $installMode == "all"
