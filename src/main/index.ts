@@ -21,6 +21,11 @@ const LOCAL_PASSWORD = 'admin123'
 
 app.setAppUserModelId(import.meta.env.VITE_APP_USER_MODEL_ID)
 
+if (!app.commandLine.hasSwitch('remote-debugging-port')) {
+  app.commandLine.appendSwitch('remote-debugging-port', '0')
+  app.commandLine.appendSwitch('remote-debugging-address', '127.0.0.1')
+}
+
 const gotTheLock = app.requestSingleInstanceLock()
 
 if (!gotTheLock) {
